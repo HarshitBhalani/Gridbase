@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils';
 
 interface BaseShellProps {
   baseId: string;
-  tab: 'data' | 'api';
+  tab: 'data' | 'interfaces' | 'api';
   children: ReactNode;
 }
 
@@ -97,6 +97,7 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
         </div>
         <nav aria-label="Base" className="flex gap-3 self-stretch sm:gap-5">
           {part('data', 'Data', base ? baseLink(base) : `/app/bases/${baseId}`)}
+          {part('interfaces', 'Interfaces', `/app/bases/${baseId}/interfaces`)}
           {part('api', 'API', `/app/bases/${baseId}/api`)}
         </nav>
         <div className="flex items-center justify-end gap-1 sm:flex-1">

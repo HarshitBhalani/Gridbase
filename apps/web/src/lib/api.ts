@@ -9,9 +9,16 @@ import {
   type CreateApiKeyInput,
   type CreatedApiKey,
   type CreateFieldInput,
+  type CreatePageInput,
   type CreateViewInput,
+  type ElementData,
+  type ElementDataInput,
   type Field,
   type HomeBase,
+  type InterfaceSummary,
+  type InterfaceView,
+  type PageDetail,
+  type PageSummary,
   type QueryRecordsInput,
   type RecordPage,
   type RecordView,
@@ -20,6 +27,7 @@ import {
   type TableSummary,
   type TableWithViews,
   type UpdateFieldInput,
+  type UpdatePageInput,
   type UpdateViewInput,
   type WorkspaceSummary,
 } from '@gridbase/shared';
@@ -59,6 +67,32 @@ export const api = {
   createBase: (workspaceId: string, name: string) =>
     request<BaseSummary>('POST', `${at('workspaces', workspaceId)}/bases`, { name }),
   getBase: (id: string) => request<BaseDetail>('GET', at('bases', id)),
+  listInterfaces: (baseId: string) =>
+    request<InterfaceSummary[]>('GET', `${at('bases', baseId)}/interfaces`),
+  createInterface: (baseId: string, name: string) =>
+    request<InterfaceSummary>('POST', `${at('bases', baseId)}/interfaces`, { name }),
+  shareInterface: (id: string, shared: boolean) =>
+    request<InterfaceSummary>('PUT', `${at('interfaces', id)}/share`, { shared }),
+  createPage: (interfaceId: string, page: CreatePageInput) =>
+    request<PageSummary>('POST', `${at('interfaces', interfaceId)}/pages`, page),
+  reorderPages: (interfaceId: string, pageIds: string[]) =>
+    request<void>('PUT', `${at('interfaces', interfaceId)}/page-order`, { pageIds }),
+  getPage: (id: string) => request<PageDetail>('GET', at('pages', id)),
+  updatePage: (id: string, changes: UpdatePageInput) =>
+    request<PageDetail>('PATCH', at('pages', id), changes),
+  publishPage: (id: string) => request<PageDetail>('PUT', `${at('pages', id)}/published`),
+  unpublishPage: (id: string) => request<PageDetail>('DELETE', `${at('pages', id)}/published`),
+  discardDraft: (id: string) => request<PageDetail>('DELETE', `${at('pages', id)}/draft`),
+  readElement: (baseId: string, input: ElementDataInput) =>
+    request<ElementData>('POST', `${at('bases', baseId)}/element-data`, input),
+  /** `path` is that of an interface, or of a link to one. */
+  viewInterface: (path: string, pageId: string | undefined) =>
+    request<InterfaceView>('GET', pageId ? `${path}?page=${encodeURIComponent(pageId)}` : path),
+  viewMore: (path: string, pageId: string, elementId: string, cursor: string) =>
+    request<ElementData>(
+      'GET',
+      `${path}/${encodeURIComponent(pageId)}/${encodeURIComponent(elementId)}?cursor=${encodeURIComponent(cursor)}`,
+    ),
   listApiKeys: (baseId: string) =>
     request<ApiKeySummary[]>('GET', `${at('bases', baseId)}/api-keys`),
   createApiKey: (baseId: string, key: CreateApiKeyInput) =>
@@ -94,8 +128,10 @@ export const api = {
     request<void>('POST', `${at('tables', tableId)}/records/delete`, { ids }),
   restoreRecords: (tableId: string, ids: string[]) =>
     request<void>('POST', `${at('tables', tableId)}/records/restore`, { ids }),
-  rename: (kind: 'workspaces' | 'bases' | 'tables', id: string, name: string) =>
+  rename: (kind: 'workspaces' | 'bases' | 'tables' | 'interfaces', id: string, name: string) =>
     request<unknown>('PATCH', at(kind, id), { name }),
-  remove: (kind: 'workspaces' | 'bases' | 'tables' | 'fields' | 'views', id: string) =>
-    request<void>('DELETE', at(kind, id)),
+  remove: (
+    kind: 'workspaces' | 'bases' | 'tables' | 'fields' | 'views' | 'interfaces' | 'pages',
+    id: string,
+  ) => request<void>('DELETE', at(kind, id)),
 };

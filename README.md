@@ -8,6 +8,7 @@ Open-source data workspace for developers, built on PostgreSQL.
 - **Tables** with text, number, date, checkbox and select fields, in a fast grid that has been
   tested with 100,000 records
 - **Search, filter, sort** and saved views
+- **Interfaces**: pages with numbers, charts and lists, published for your team or with a public link
 - **CSV** import and export
 - **Public REST API** for your own apps, with API keys, rate limits and a request log
 - **Your data in PostgreSQL**, with one real table for each table you create

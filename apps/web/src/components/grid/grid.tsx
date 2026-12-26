@@ -29,6 +29,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { QueryState } from '@/components/query-state';
+import { RecordPanel } from '@/components/records/record-panel';
 import { Button } from '@/components/ui/button';
 import { type RecordValues } from '@/lib/api';
 import { barAt } from '@/lib/tints';
@@ -160,6 +161,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing, importNow }
 
   const [selection, setSelection] = useState<Selection>(single({ row: 0, col: 0 }));
   const [focused, setFocused] = useState(false);
+  const [openedId, setOpenedId] = useState<string>();
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -356,6 +358,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing, importNow }
     else if (command && key === 'a') setSelection({ active: { row: 0, col: 0 }, end: last });
     else if (key === 'enter' || key === 'f2') startEditing();
     else if (key === ' ' && field?.type === 'CHECKBOX') startEditing();
+    else if (key === ' ') setOpenedId(record?.id);
     else if (key === 'delete' || key === 'backspace') clearCells();
     else if (key === 'escape') select(single(active));
     // At the last column, Tab leaves the grid.
@@ -469,7 +472,8 @@ function LoadedGrid({ table, query, next, view, editing, setEditing, importNow }
   }
 
   function onClick(event: MouseEvent) {
-    if ((event.target as Element).closest('[data-toggle]') && field?.type === 'CHECKBOX') {
+    if ((event.target as Element).closest('[data-open-record]')) setOpenedId(record?.id);
+    else if ((event.target as Element).closest('[data-toggle]') && field?.type === 'CHECKBOX') {
       startEditing();
     }
   }
@@ -497,6 +501,15 @@ function LoadedGrid({ table, query, next, view, editing, setEditing, importNow }
     setSelection(single({ row: range.top, col: active.col }));
     focusGrid();
   }
+
+  const openedRow = records.findIndex(({ id }) => id === openedId);
+  const openRow = (row: number) =>
+    records[row]
+      ? () => {
+          setOpenedId(records[row]!.id);
+          select(single({ row, col: active.col }));
+        }
+      : undefined;
 
   const switching = wanted !== shown;
   const total = pages?.[0]?.total ?? records.length;
@@ -750,6 +763,24 @@ function LoadedGrid({ table, query, next, view, editing, setEditing, importNow }
           </div>
         </div>
       </div>
+      <RecordPanel
+        record={records[openedRow]}
+        // Hidden fields too: this is the place to see all of a record.
+        fields={table.fields}
+        onClose={() => {
+          setOpenedId(undefined);
+          focusGrid();
+        }}
+        onChange={({ id: fieldId }, after) => {
+          const target = records[openedRow] ?? records.find(({ id }) => id === openedId);
+          if (!target) return;
+          const before = target.values[fieldId] ?? null;
+          void editor.apply({ changes: [{ id: target.id, fieldId, before, after }] });
+        }}
+        error={status.error ? `Not saved. ${status.error}` : undefined}
+        onPrevious={openRow(openedRow - 1)}
+        onNext={openedRow < 0 ? undefined : openRow(openedRow + 1)}
+      />
     </div>
   );
 }

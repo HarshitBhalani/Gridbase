@@ -1,5 +1,5 @@
 import { formatCell, type CellValue, type Field, type TableRecord } from '@gridbase/shared';
-import { Check } from 'lucide-react';
+import { Check, Maximize2 } from 'lucide-react';
 import { memo, type CSSProperties } from 'react';
 import { tintAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
@@ -64,7 +64,7 @@ export const GridRow = memo(function GridRow({
           data-row={index}
           data-col={col}
           className={cn(
-            'flex shrink-0 border-r px-3 text-sm',
+            'relative flex shrink-0 border-r px-3 text-sm',
             height > ROW_HEIGHT ? 'items-start py-2' : 'items-center whitespace-pre',
             field.type === 'NUMBER' && 'justify-end tabular-nums',
             col >= selectedFrom && col <= selectedTo && 'bg-blue-500/10',
@@ -77,6 +77,19 @@ export const GridRow = memo(function GridRow({
             value={record.values[field.id] ?? null}
             lines={Math.floor(height / 24)}
           />
+          {col === 0 && (
+            <button
+              type="button"
+              // The keyboard has the space key for this.
+              tabIndex={-1}
+              data-open-record
+              aria-label={`Open record ${index + 1}`}
+              title="Open record (Space)"
+              className="absolute top-1.5 right-1.5 grid size-6 cursor-pointer place-items-center rounded-md border bg-background text-muted-foreground group-hover/row:opacity-100 hover:text-foreground pointer-fine:opacity-0"
+            >
+              <Maximize2 className="size-3" />
+            </button>
+          )}
         </div>
       ))}
     </div>

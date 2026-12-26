@@ -113,6 +113,7 @@ test('bases can be found, starred and shown as a list', async ({ page }) => {
   await page.getByRole('button', { name: 'Show as a list' }).click();
   await expect(bases(page).getByText('Agency')).toBeVisible();
   await page.getByRole('link', { name: 'Starred' }).click();
+  await expect(page).toHaveURL('/app/starred');
   await expect(bases(page).getByRole('link', { name: 'CRM' })).toBeVisible();
   // The choices are kept.
   await page.reload();

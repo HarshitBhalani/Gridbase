@@ -14,6 +14,7 @@ import {
 } from '@gridbase/shared';
 import { useEffect, useState } from 'react';
 
+export type Filter = NonNullable<RecordView['filter']>;
 export type Sort = NonNullable<RecordView['sort']>[number];
 
 export interface DraftCondition {
@@ -23,11 +24,15 @@ export interface DraftCondition {
   text: string;
 }
 
-/** What the toolbar shows. Conditions can still be incomplete. */
-export interface ViewDraft {
-  search: string;
+/** Conditions can still be incomplete. */
+export interface FilterDraft {
   match: 'all' | 'any';
   conditions: DraftCondition[];
+}
+
+/** What the toolbar shows. */
+export interface ViewDraft extends FilterDraft {
+  search: string;
   sort: Sort[];
   layout: ViewLayout;
 }
@@ -50,9 +55,9 @@ export function conditionValue(field: Field, text: string): CellValue | undefine
 }
 
 /** Leaves out what is incomplete, or refers to fields and choices that are gone. */
-export function toView(draft: ViewDraft, fields: Field[]): RecordView {
+export function toFilter({ match, conditions }: FilterDraft, fields: Field[]): Filter | undefined {
   const known = new Map(fields.map((field) => [field.id, field]));
-  const conditions = draft.conditions.flatMap(({ fieldId, operator, text }): FilterCondition[] => {
+  const complete = conditions.flatMap(({ fieldId, operator, text }): FilterCondition[] => {
     const field = known.get(fieldId);
     const operators: readonly FilterOperator[] = field ? FILTER_OPERATORS[field.type] : [];
     if (!field || !operators.includes(operator)) return [];
@@ -60,13 +65,26 @@ export function toView(draft: ViewDraft, fields: Field[]): RecordView {
     const value = conditionValue(field, text);
     return value === undefined || value === null ? [] : [{ fieldId, operator, value }];
   });
-  const sort = draft.sort.filter(({ fieldId }) => known.has(fieldId));
+  return complete.length > 0 ? { match, conditions: complete } : undefined;
+}
+
+export function toView(draft: ViewDraft, fields: Field[]): RecordView {
+  const sort = draft.sort.filter(({ fieldId }) => fields.some(({ id }) => id === fieldId));
   return {
     search: draft.search.trim() || undefined,
-    filter: conditions.length > 0 ? { match: draft.match, conditions } : undefined,
+    filter: toFilter(draft, fields),
     sort: sort.length > 0 ? sort : undefined,
   };
 }
+
+export const toFilterDraft = (filter: Filter | undefined): FilterDraft => ({
+  match: filter?.match ?? 'all',
+  conditions: (filter?.conditions ?? []).map(({ fieldId, operator, value }) => ({
+    fieldId,
+    operator,
+    text: String(value ?? ''),
+  })),
+});
 
 /** Leaves out defaults, and fields that are gone. */
 export function toLayout({ layout }: ViewDraft, fields: Field[]): ViewLayout {
@@ -98,12 +116,7 @@ export function toDraft(saved?: SavedView): ViewDraft {
   const { search, filter, sort }: RecordView = saved?.view ?? {};
   return {
     search: search ?? '',
-    match: filter?.match ?? 'all',
-    conditions: (filter?.conditions ?? []).map(({ fieldId, operator, value }) => ({
-      fieldId,
-      operator,
-      text: String(value ?? ''),
-    })),
+    ...toFilterDraft(filter),
     sort: sort ?? [],
     layout: saved?.layout ?? {},
   };
