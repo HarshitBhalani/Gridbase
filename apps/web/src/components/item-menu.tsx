@@ -2,7 +2,7 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { NameDialog } from '@/components/name-dialog';
 import {
   AlertDialog,
@@ -22,17 +22,27 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 interface ItemMenuProps {
-  kind: 'workspace' | 'base' | 'table';
+  kind: 'workspace' | 'base' | 'table' | 'field';
   name: string;
   /** What else is lost when this is deleted. */
   deleteWarning: string;
-  onRename: (name: string) => Promise<unknown>;
+  /** Either a plain rename, or a dialog of its own for things with more to edit. */
+  onRename?: (name: string) => Promise<unknown>;
+  editDialog?: (open: boolean, onOpenChange: (open: boolean) => void) => ReactNode;
   onDelete: () => Promise<unknown>;
 }
 
-/** "Rename" and "Delete" for a workspace, base or table. */
-export function ItemMenu({ kind, name, deleteWarning, onRename, onDelete }: ItemMenuProps) {
-  const [dialog, setDialog] = useState<'rename' | 'delete'>();
+/** Edit and delete actions for a workspace, base, table or field. */
+export function ItemMenu({
+  kind,
+  name,
+  deleteWarning,
+  onRename,
+  editDialog,
+  onDelete,
+}: ItemMenuProps) {
+  const [dialog, setDialog] = useState<'edit' | 'delete'>();
+  const toggleEdit = (open: boolean) => setDialog(open ? 'edit' : undefined);
   const remove = useMutation({ mutationFn: onDelete, onSuccess: () => setDialog(undefined) });
 
   return (
@@ -44,20 +54,25 @@ export function ItemMenu({ kind, name, deleteWarning, onRename, onDelete }: Item
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => setDialog('rename')}>Rename</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setDialog('edit')}>
+            {editDialog ? 'Edit' : 'Rename'}
+          </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <NameDialog
-        open={dialog === 'rename'}
-        onOpenChange={(open) => setDialog(open ? 'rename' : undefined)}
-        title={`Rename ${kind}`}
-        submitLabel="Rename"
-        initialName={name}
-        onSubmit={onRename}
-      />
+      {editDialog?.(dialog === 'edit', toggleEdit)}
+      {onRename && (
+        <NameDialog
+          open={dialog === 'edit'}
+          onOpenChange={toggleEdit}
+          title={`Rename ${kind}`}
+          submitLabel="Rename"
+          initialName={name}
+          onSubmit={onRename}
+        />
+      )}
       <AlertDialog
         open={dialog === 'delete'}
         onOpenChange={(open) => setDialog(open ? 'delete' : undefined)}

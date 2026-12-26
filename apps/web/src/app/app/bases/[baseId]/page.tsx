@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { use } from 'react';
 import { CreateButton } from '@/components/create-button';
+import { ItemList } from '@/components/item-list';
 import { ItemMenu } from '@/components/item-menu';
 import { QueryState } from '@/components/query-state';
 import { api } from '@/lib/api';
@@ -35,24 +36,20 @@ export default function BasePage({ params }: PageProps<'/app/bases/[baseId]'>) {
                 onCreate={(tableName) => api.createTable(baseId, tableName).then(refresh)}
               />
             </div>
-            {tables.length === 0 ? (
-              <p className="py-8 text-muted-foreground">No tables yet. Create the first one.</p>
-            ) : (
-              <ul className="divide-y rounded-lg border">
-                {tables.map((table) => (
-                  <li key={table.id} className="flex items-center gap-2 py-1.5 pr-2 pl-4">
-                    <span className="min-w-0 flex-1 truncate font-medium">{table.name}</span>
-                    <ItemMenu
-                      kind="table"
-                      name={table.name}
-                      deleteWarning="All records in it are deleted too."
-                      onRename={(newName) => api.rename('tables', table.id, newName).then(refresh)}
-                      onDelete={() => api.remove('tables', table.id).then(refresh)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ItemList
+              items={tables}
+              empty="No tables yet. Create the first one."
+              href={(table) => `/app/tables/${table.id}`}
+              menu={(table) => (
+                <ItemMenu
+                  kind="table"
+                  name={table.name}
+                  deleteWarning="All records in it are deleted too."
+                  onRename={(newName) => api.rename('tables', table.id, newName).then(refresh)}
+                  onDelete={() => api.remove('tables', table.id).then(refresh)}
+                />
+              )}
+            />
           </>
         )}
       </QueryState>

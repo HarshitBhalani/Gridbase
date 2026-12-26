@@ -1,7 +1,14 @@
 import type {
   BaseDetail,
   BaseSummary,
+  CellValue,
+  CreateFieldInput,
+  Field,
+  RecordPage,
+  TableDetail,
+  TableRecord,
   TableSummary,
+  UpdateFieldInput,
   WorkspaceDetail,
   WorkspaceSummary,
 } from '@gridbase/shared';
@@ -40,8 +47,28 @@ export const api = {
   getBase: (id: string) => request<BaseDetail>('GET', at('bases', id)),
   createTable: (baseId: string, name: string) =>
     request<TableSummary>('POST', `${at('bases', baseId)}/tables`, { name }),
+  getTable: (id: string) => request<TableDetail>('GET', at('tables', id)),
+  createField: (tableId: string, field: CreateFieldInput) =>
+    request<Field>('POST', `${at('tables', tableId)}/fields`, field),
+  updateField: (id: string, changes: UpdateFieldInput) =>
+    request<Field>('PATCH', at('fields', id), changes),
+  listRecords: (tableId: string, cursor: string | null) =>
+    request<RecordPage>(
+      'GET',
+      `${at('tables', tableId)}/records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+    ),
+  createRecord: async (tableId: string, values: Record<string, CellValue>) => {
+    const body = { records: [{ values }] };
+    return (await request<TableRecord[]>('POST', `${at('tables', tableId)}/records`, body))[0]!;
+  },
+  updateRecord: async (tableId: string, id: string, values: Record<string, CellValue>) => {
+    const body = { records: [{ id, values }] };
+    return (await request<TableRecord[]>('PATCH', `${at('tables', tableId)}/records`, body))[0]!;
+  },
+  deleteRecords: (tableId: string, ids: string[]) =>
+    request<void>('POST', `${at('tables', tableId)}/records/delete`, { ids }),
   rename: (kind: 'workspaces' | 'bases' | 'tables', id: string, name: string) =>
     request<unknown>('PATCH', at(kind, id), { name }),
-  remove: (kind: 'workspaces' | 'bases' | 'tables', id: string) =>
+  remove: (kind: 'workspaces' | 'bases' | 'tables' | 'fields', id: string) =>
     request<void>('DELETE', at(kind, id)),
 };
