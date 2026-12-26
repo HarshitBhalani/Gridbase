@@ -3,10 +3,12 @@ import { DataTables } from './data-tables.js';
 import { RecordsService } from './records.service.js';
 import { TablesController } from './tables.controller.js';
 import { TablesService } from './tables.service.js';
+import { ViewsController } from './views.controller.js';
+import { ViewsService } from './views.service.js';
 
 @Module({
-  controllers: [TablesController],
-  providers: [DataTables, TablesService, RecordsService],
+  controllers: [TablesController, ViewsController],
+  providers: [DataTables, TablesService, RecordsService, ViewsService],
   exports: [DataTables, TablesService, RecordsService],
 })
 export class TablesModule {}

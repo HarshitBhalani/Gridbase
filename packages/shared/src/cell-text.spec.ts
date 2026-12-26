@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCell, parseCell, parseTsv, toTsv } from './cell-text.js';
+import { formatCell, parseCell } from './cell-text.js';
 import type { CellValue, Field, FieldType } from './index.js';
 
 const field = (type: FieldType): Field => ({
@@ -51,39 +51,5 @@ describe('parseCell', () => {
     ['SELECT', 'opt_1'],
   ])('reads back what formatCell writes: %s %j', (type, value) => {
     expect(parseCell(field(type), formatCell(field(type), value))).toBe(value);
-  });
-});
-
-describe('TSV', () => {
-  it.each([
-    [
-      [
-        ['a', 'b'],
-        ['c', ''],
-      ],
-    ],
-    [
-      [
-        ['tab\there', 'line\nbreak', 'say "hi"'],
-        ['', '', ''],
-      ],
-    ],
-    [[['']]],
-    [[['"start', 'end"', '""']]],
-  ])('survives a round trip: %j', (rows) => {
-    expect(parseTsv(toTsv(rows))).toEqual(rows);
-  });
-
-  it('reads Windows line breaks and ignores the last one', () => {
-    expect(parseTsv('a\tb\r\nc\td\r\n')).toEqual([
-      ['a', 'b'],
-      ['c', 'd'],
-    ]);
-  });
-
-  it('keeps quotes that do not wrap the whole cell', () => {
-    expect(parseTsv('"12" pipe\tb')).toEqual([['"12" pipe', 'b']]);
-    expect(parseTsv('5" pipe')).toEqual([['5" pipe']]);
-    expect(parseTsv('"open')).toEqual([['"open']]);
   });
 });

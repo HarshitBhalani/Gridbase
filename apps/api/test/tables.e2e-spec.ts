@@ -292,7 +292,7 @@ describe('fields and records', () => {
   it('rejects bad record requests', async () => {
     const { id, name } = await newTable();
     const path = `/api/tables/${id}/records`;
-    const many = Array.from({ length: 51 }, () => ({ values: {} }));
+    const many = Array.from({ length: 501 }, () => ({ values: {} }));
     await owner.post(path).send({ records: many }).expect(400);
     await owner.post(path).send({ records: [] }).expect(400);
     // System columns cannot be set.
@@ -308,6 +308,20 @@ describe('fields and records', () => {
     await owner.get(`${path}?limit=501`).expect(400);
     await owner.get(`${path}?cursor=1%20OR%201=1`).expect(400);
     await owner.get('/api/tables/tbl_%00').expect(400);
+  });
+
+  it('takes large batches, also for tables with many fields', async () => {
+    const { id, name } = await newTable();
+    const fields: Field[] = [];
+    for (let i = 0; i < 40; i++) {
+      fields.push(await addField(id, { name: `F${i}`, type: 'NUMBER' }));
+    }
+    const numbers = Object.fromEntries(fields.map((field, i) => [field.id, i]));
+    const rows = Array.from({ length: 500 }, (_, i) => ({ [name.id]: `Row ${i}`, ...numbers }));
+    const created = await addRecords(id, ...rows);
+    expect(created).toHaveLength(500);
+    const stored = await records(id, '?limit=500');
+    expect(stored.map(({ values }) => values[name.id])).toEqual(rows.map((row) => row[name.id]));
   });
 
   it('hides fields and records from other users', async () => {

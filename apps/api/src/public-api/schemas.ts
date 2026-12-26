@@ -1,12 +1,12 @@
 import {
   API_RECORDS_PER_PAGE,
-  createRecordsInput,
+  API_RECORDS_PER_WRITE,
+  apiCreateRecordsInput,
+  apiUpdateRecordsInput,
   FIELD_TYPES,
   idParam,
   listRecordsQuery,
-  MAX_RECORDS_PER_WRITE,
   recordViewInput,
-  updateRecordsInput,
 } from '@gridbase/shared';
 import { z } from 'zod';
 
@@ -64,14 +64,14 @@ export const queryBody = z
   });
 export type QueryBody = z.infer<typeof queryBody>;
 
-export const createBody = createRecordsInput.meta({
+export const createBody = apiCreateRecordsInput.meta({
   example: { records: [{ values: { Name: 'Website', Price: 1250.5, Status: 'Active' } }] },
 });
-export const updateBody = updateRecordsInput.meta({
+export const updateBody = apiUpdateRecordsInput.meta({
   example: { records: [{ id: 'rec_4k9x0c7m2q8z1w5t', values: { Status: 'Closed' } }] },
 });
 export const deleteBody = z.strictObject({
-  ids: z.array(id('rec')).min(1).max(MAX_RECORDS_PER_WRITE),
+  ids: z.array(id('rec')).min(1).max(API_RECORDS_PER_WRITE),
 });
 export type DeleteBody = z.infer<typeof deleteBody>;
 

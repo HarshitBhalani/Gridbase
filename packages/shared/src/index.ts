@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export * from './cell-text.js';
+export * from './csv.js';
+export * from './delimited.js';
 
 export const NAME_MAX_LENGTH = 100;
 export const PASSWORD_MIN_LENGTH = 10;
@@ -52,7 +54,7 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 export const MAX_FIELDS = 200;
 export const MAX_CHOICES = 200;
 export const MAX_TEXT_LENGTH = 100_000;
-export const MAX_RECORDS_PER_WRITE = 50;
+export const MAX_RECORDS_PER_WRITE = 500;
 export const MAX_RECORDS_PER_PAGE = 500;
 export const DEFAULT_RECORDS_PER_PAGE = 100;
 export const MAX_SEARCH_LENGTH = 200;
@@ -83,6 +85,18 @@ export interface Field {
 export interface TableDetail extends TableSummary {
   baseId: string;
   fields: Field[];
+}
+
+/** A search, filter and sort order that was saved under a name. */
+export interface SavedView {
+  id: string;
+  name: string;
+  /** Can refer to fields and choices that were deleted since. */
+  view: RecordView;
+}
+
+export interface TableWithViews extends TableDetail {
+  views: SavedView[];
 }
 
 const uniqueNames = (choices: { name: string }[]) =>
@@ -164,7 +178,6 @@ export const needsValue = (operator: FilterOperator) =>
 
 // Each value is checked against its field on the server.
 const values = z.record(z.string(), z.unknown());
-const upToLimit = <T extends z.ZodType>(item: T) => z.array(item).min(1).max(MAX_RECORDS_PER_WRITE);
 
 export const listRecordsQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(MAX_RECORDS_PER_PAGE).default(DEFAULT_RECORDS_PER_PAGE),
@@ -212,20 +225,39 @@ export const recordViewInput = z.strictObject({
 export type RecordView = z.infer<typeof recordViewInput>;
 export type FilterCondition = NonNullable<RecordView['filter']>['conditions'][number];
 
+export const MAX_VIEWS = 100;
+export const createViewInput = z.strictObject({ name, view: recordViewInput });
+export type CreateViewInput = z.infer<typeof createViewInput>;
+export const updateViewInput = createViewInput
+  .partial()
+  .refine(
+    (input) => Object.values(input).some((value) => value !== undefined),
+    'Nothing to change',
+  );
+export type UpdateViewInput = z.infer<typeof updateViewInput>;
+
 export const queryRecordsInput = listRecordsQuery.extend(recordViewInput.shape);
 export type QueryRecordsInput = z.infer<typeof queryRecordsInput>;
 
-export const createRecordsInput = z.strictObject({
-  records: upToLimit(z.strictObject({ values })),
-});
-export type CreateRecordsInput = z.infer<typeof createRecordsInput>;
+const createRecordsUpTo = (max: number) =>
+  z.strictObject({
+    records: z.array(z.strictObject({ values })).min(1).max(max),
+  });
+const updateRecordsUpTo = (max: number) =>
+  z.strictObject({
+    records: z
+      .array(z.strictObject({ id: idParam, values }))
+      .min(1)
+      .max(max)
+      .refine(
+        (records) => new Set(records.map((record) => record.id)).size === records.length,
+        'Each record can appear once',
+      ),
+  });
 
-export const updateRecordsInput = z.strictObject({
-  records: upToLimit(z.strictObject({ id: idParam, values })).refine(
-    (records) => new Set(records.map((record) => record.id)).size === records.length,
-    'Each record can appear once',
-  ),
-});
+export const createRecordsInput = createRecordsUpTo(MAX_RECORDS_PER_WRITE);
+export type CreateRecordsInput = z.infer<typeof createRecordsInput>;
+export const updateRecordsInput = updateRecordsUpTo(MAX_RECORDS_PER_WRITE);
 export type UpdateRecordsInput = z.infer<typeof updateRecordsInput>;
 
 /** For deleting records and for bringing them back. */
@@ -236,6 +268,9 @@ export type RecordIdsInput = z.infer<typeof recordIdsInput>;
 
 /** Limits of the public API, which are lower than those of the web app. */
 export const API_RECORDS_PER_PAGE = 100;
+export const API_RECORDS_PER_WRITE = 50;
+export const apiCreateRecordsInput = createRecordsUpTo(API_RECORDS_PER_WRITE);
+export const apiUpdateRecordsInput = updateRecordsUpTo(API_RECORDS_PER_WRITE);
 export const MAX_ACTIVE_API_KEYS = 20;
 
 export const API_ACCESS = ['READ', 'WRITE'] as const;

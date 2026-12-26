@@ -15,6 +15,7 @@ import {
   type NameInput,
   type QueryRecordsInput,
   type RecordIdsInput,
+  type TableWithViews,
   type UpdateFieldInput,
   type UpdateRecordsInput,
 } from '@gridbase/shared';
@@ -34,6 +35,7 @@ import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import type { z } from 'zod';
 import { RecordsService } from './records.service.js';
 import { TablesService } from './tables.service.js';
+import { ViewsService } from './views.service.js';
 
 const Id = () => Param('id', { schema: idParam });
 
@@ -42,6 +44,7 @@ export class TablesController {
   constructor(
     private readonly tables: TablesService,
     private readonly records: RecordsService,
+    private readonly views: ViewsService,
   ) {}
 
   @Post('bases/:id/tables')
@@ -54,8 +57,9 @@ export class TablesController {
   }
 
   @Get('tables/:id')
-  get(@Session() { user }: UserSession, @Id() id: string) {
-    return this.tables.get({ userId: user.id }, id);
+  async get(@Session() { user }: UserSession, @Id() id: string): Promise<TableWithViews> {
+    const table = await this.tables.get({ userId: user.id }, id);
+    return { ...table, views: await this.views.list(id) };
   }
 
   @Patch('tables/:id')
