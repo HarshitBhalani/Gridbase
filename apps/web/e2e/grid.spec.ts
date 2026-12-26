@@ -1,59 +1,7 @@
-import type { FieldType, TableDetail } from '@gridbase/shared';
-import { expect, test, type Page } from '@playwright/test';
-import { ownAddress, signUp } from './support';
+import { expect, test } from '@playwright/test';
+import { cell, expectRows, openTable, ownAddress, reload, saved } from './support';
 
 test.use({ ...ownAddress(), permissions: ['clipboard-read', 'clipboard-write'] });
-
-const cell = (page: Page, row: number, col: number) =>
-  page.locator(`[role=gridcell][data-row="${row}"][data-col="${col}"]`);
-
-/** The visible text of the first rows. A ticked checkbox reads "Checked". */
-async function expectRows(page: Page, rows: string[][]) {
-  for (const [row, texts] of rows.entries()) {
-    for (const [col, text] of texts.entries()) {
-      const target = cell(page, row, col);
-      if (text.endsWith('hecked')) {
-        await expect(target.getByRole('img')).toHaveAccessibleName(text);
-      } else await expect(target).toHaveText(text, { useInnerText: false });
-    }
-  }
-}
-
-const saved = (page: Page) => expect(page.getByText('Saving…')).toBeHidden();
-
-async function reload(page: Page) {
-  await saved(page);
-  await page.reload();
-  await expect(page.getByRole('grid')).toBeVisible();
-}
-
-/** Opens a new table with a "Name" field and the given others. */
-async function openTable(
-  page: Page,
-  fields: { name: string; type: FieldType; choices?: { name: string }[] }[] = [],
-  rows = 0,
-) {
-  await signUp(page);
-  // The page shares its login with page.request.
-  const post = async (path: string, data: object) => {
-    const response = await page.request.post(`/api/${path}`, { data });
-    expect(response.status()).toBe(201);
-    return response.json();
-  };
-  const workspace = await post('workspaces', { name: 'Agency' });
-  const base = await post(`workspaces/${workspace.id}/bases`, { name: 'CRM' });
-  const table = await post(`bases/${base.id}/tables`, { name: 'Projects' });
-  for (const field of fields) await post(`tables/${table.id}/fields`, field);
-  if (rows > 0) {
-    await post(`tables/${table.id}/records`, {
-      records: Array.from({ length: rows }, () => ({ values: {} })),
-    });
-  }
-  await page.goto(`/app/tables/${table.id}`);
-  await expect(page.getByRole('grid')).toBeVisible();
-  return async (): Promise<TableDetail> =>
-    (await page.request.get(`/api/tables/${table.id}`)).json();
-}
 
 test('every field type can be filled in with the keyboard', async ({ page }) => {
   await openTable(page);
@@ -288,4 +236,14 @@ test('long tables load while scrolling and draw only visible rows', async ({ pag
   expect(await page.getByRole('row').count()).toBeLessThan(60);
   await page.keyboard.press('Control+Home');
   await expect(cell(page, 0, 0)).toBeInViewport();
+
+  // The same after switching to another order.
+  await page.getByRole('button', { name: 'Options for Name' }).click();
+  await page.getByRole('menuitem', { name: 'Sort descending' }).click();
+  await expect(cell(page, 0, 0)).toHaveText('Row 250');
+  await cell(page, 0, 0).click();
+  await expect(async () => {
+    await page.keyboard.press('Control+End');
+    await expect(cell(page, 249, 0)).toHaveText('Row 1', { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
 });

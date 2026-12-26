@@ -5,11 +5,24 @@ import {
   type RecordPage,
   type TableRecord,
 } from '@gridbase/shared';
-import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { api, type RecordValues } from '@/lib/api';
 
 export type RecordPages = InfiniteData<RecordPage, string | null>;
-export const recordsKey = (tableId: string) => ['records', tableId];
+
+/** `view` is a RecordView as JSON, which makes it easy to compare. */
+export const recordsQuery = (tableId: string, view: string) =>
+  infiniteQueryOptions({
+    queryKey: ['records', tableId, view],
+    queryFn: ({ pageParam }) => api.queryRecords(tableId, JSON.parse(view), pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
+    // Reloading by itself could overwrite changes that are being saved.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    // Changes are only applied to the records on screen, so others are always loaded again.
+    gcTime: 0,
+  });
 
 export interface Change {
   id: string;
@@ -45,12 +58,14 @@ export class TableEditor {
   private pending = 0;
   private error: string | null = null;
   private reloadWhenIdle = false;
+  private changedWhileSwitching = false;
   private readonly listeners = new Set<() => void>();
   private state: EditorState = { canUndo: false, canRedo: false, saving: false, error: null };
 
   constructor(
     private readonly client: QueryClient,
     private readonly tableId: string,
+    private view: string,
   ) {}
 
   readonly subscribe = (listener: () => void) => {
@@ -66,6 +81,18 @@ export class TableEditor {
 
   hasMore(): boolean {
     return Boolean(this.pages()?.pages.at(-1)?.nextCursor);
+  }
+
+  /** Call when the records of another view start loading, and `show` once they are on screen. */
+  startSwitch() {
+    this.changedWhileSwitching = this.pending > 0;
+  }
+
+  show(view: string) {
+    if (view === this.view) return;
+    this.view = view;
+    // The records may have been read before these changes were saved.
+    if (this.changedWhileSwitching) this.reload();
   }
 
   /** Resolves when the change is saved, or has failed and was taken back. */
@@ -126,6 +153,11 @@ export class TableEditor {
     onFailure: (saved: Step) => void,
   ): Promise<void> {
     this.stopLoading();
+    this.changedWhileSwitching = true;
+    const notLoaded = new Set(step.changes.map(({ id }) => id));
+    for (const { id } of this.records()) notLoaded.delete(id);
+    // Undo can bring a record back into the search or filter.
+    if (notLoaded.size > 0) this.reloadWhenIdle = true;
     this.setCells(step.changes, side);
     this.removeRows(side === 'after' ? step.deleted : step.created);
     this.error = null;
@@ -194,22 +226,31 @@ export class TableEditor {
     }
   }
 
-  private pages() {
-    return this.client.getQueryData<RecordPages>(recordsKey(this.tableId));
+  private get queryKey() {
+    return recordsQuery(this.tableId, this.view).queryKey;
   }
 
-  private changePages(change: (records: TableRecord[], isLast: boolean) => TableRecord[]) {
-    this.client.setQueryData<RecordPages>(
-      recordsKey(this.tableId),
-      (data) =>
-        data && {
-          ...data,
-          pages: data.pages.map((page, index) => {
-            const records = change(page.records, index === data.pages.length - 1);
-            return records === page.records ? page : { ...page, records };
-          }),
-        },
-    );
+  private pages(): RecordPages | undefined {
+    return this.client.getQueryData(this.queryKey);
+  }
+
+  /** `notShown` counts new records that are not part of the loaded pages. */
+  private changePages(
+    change: (records: TableRecord[], isLast: boolean) => TableRecord[],
+    notShown = 0,
+  ) {
+    this.client.setQueryData<RecordPages>(this.queryKey, (data) => {
+      if (!data) return;
+      let added = notShown;
+      const pages = data.pages.map((page, index) => {
+        const records = change(page.records, index === data.pages.length - 1);
+        added += records.length - page.records.length;
+        return records === page.records ? page : { ...page, records };
+      });
+      const [first] = pages;
+      if (first && added !== 0) pages[0] = { ...first, total: (first.total ?? 0) + added };
+      return { ...data, pages };
+    });
   }
 
   private setCells(changes: Change[], side: 'before' | 'after') {
@@ -233,13 +274,13 @@ export class TableEditor {
 
   /** New records come last. With more pages to load, they appear when scrolled to. */
   private appendRows(created: TableRecord[]) {
-    if (this.hasMore()) return;
-    this.changePages((records, isLast) => (isLast ? [...records, ...created] : records));
+    if (this.hasMore()) this.changePages((records) => records, created.length);
+    else this.changePages((records, isLast) => (isLast ? [...records, ...created] : records));
   }
 
   /** An answer that is already on its way would overwrite the change with older data. */
   private stopLoading() {
-    const queryKey = recordsKey(this.tableId);
+    const { queryKey } = this;
     const query = this.client.getQueryState(queryKey);
     if (query?.fetchStatus !== 'fetching') return;
     // The grid asks for the next page again by itself, but not for a full reload.
@@ -250,7 +291,7 @@ export class TableEditor {
   private reloadIfIdle() {
     if (this.pending > 0 || !this.reloadWhenIdle) return;
     this.reloadWhenIdle = false;
-    void this.client.invalidateQueries({ queryKey: recordsKey(this.tableId) });
+    void this.client.invalidateQueries({ queryKey: this.queryKey });
   }
 
   private notify() {

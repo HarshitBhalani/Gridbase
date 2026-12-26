@@ -1,5 +1,5 @@
 import { MAX_FIELD_WIDTH, MIN_FIELD_WIDTH, type Field } from '@gridbase/shared';
-import { Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import { useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ItemMenu } from '@/components/item-menu';
 import { Button } from '@/components/ui/button';
@@ -7,20 +7,26 @@ import { cn } from '@/lib/utils';
 import { FieldDialog } from './field-dialog';
 import { GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
 import type { useFields } from './use-fields';
+import type { Sort } from './view';
 
 export const ADD_FIELD_WIDTH = 48;
 
 interface GridHeaderProps {
   fields: Field[];
   actions: ReturnType<typeof useFields>;
+  sort: Sort[];
+  onSort: (sort: Sort) => void;
   /** Shows a width while the edge of a column is being dragged. */
   onResizePreview: (preview: { id: string; width: number } | undefined) => void;
 }
 
+const ariaSort = { asc: 'ascending', desc: 'descending', none: undefined } as const;
+
 const limitWidth = (width: number) =>
   Math.round(Math.max(MIN_FIELD_WIDTH, Math.min(width, MAX_FIELD_WIDTH)));
 
-export function GridHeader({ fields, actions, onResizePreview }: GridHeaderProps) {
+export function GridHeader({ fields, actions, sort, onSort, onResizePreview }: GridHeaderProps) {
+  const directions = new Map(sort.map(({ fieldId, direction }) => [fieldId, direction]));
   const [adding, setAdding] = useState(false);
   const [dragged, setDragged] = useState<string>();
   /** The dragged field would be placed before this position. */
@@ -68,6 +74,7 @@ export function GridHeader({ fields, actions, onResizePreview }: GridHeaderProps
           role="columnheader"
           aria-label={field.name}
           aria-colindex={index + 2}
+          aria-sort={ariaSort[directions.get(field.id) ?? 'none']}
           className={cn(
             'relative flex shrink-0 items-center border-r pl-3',
             field.id === dragged && 'opacity-50',
@@ -96,6 +103,12 @@ export function GridHeader({ fields, actions, onResizePreview }: GridHeaderProps
           >
             {field.name}
           </span>
+          {directions.has(field.id) &&
+            (directions.get(field.id) === 'asc' ? (
+              <ArrowUp className="size-3.5 shrink-0 text-muted-foreground" />
+            ) : (
+              <ArrowDown className="size-3.5 shrink-0 text-muted-foreground" />
+            ))}
           <ItemMenu
             kind="field"
             name={field.name}
@@ -109,6 +122,14 @@ export function GridHeader({ fields, actions, onResizePreview }: GridHeaderProps
               />
             )}
             actions={[
+              {
+                label: 'Sort ascending',
+                onSelect: () => onSort({ fieldId: field.id, direction: 'asc' }),
+              },
+              {
+                label: 'Sort descending',
+                onSelect: () => onSort({ fieldId: field.id, direction: 'desc' }),
+              },
               {
                 label: 'Move left',
                 disabled: index === 0,

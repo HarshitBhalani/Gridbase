@@ -31,12 +31,16 @@ import { ADD_FIELD_WIDTH, GridHeader } from './grid-header';
 import { GridRow, GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
 import { PickerEditor } from './picker-editor';
 import { clamp, moveBy, single, toRange, type Position, type Selection } from './selection';
-import { recordsKey, TableEditor, type Change } from './table-editor';
+import { recordsQuery, TableEditor, type Change, type RecordPages } from './table-editor';
 import { useFields } from './use-fields';
+import { EMPTY_DRAFT, toView, useSettled, type ViewDraft } from './view';
+import { ViewControls } from './view-controls';
 
 const MAX_PASTE_ROWS = 5_000;
 /** Load the next page when this many rows are left below. */
-const LOAD_AHEAD = 50;
+const LOAD_AHEAD = 200;
+/** How long to wait for more typing before searching, in milliseconds. */
+const TYPING_PAUSE = 250;
 
 const expected = {
   TEXT: 'text',
@@ -47,32 +51,60 @@ const expected = {
 };
 
 export function Grid({ table }: { table: TableDetail }) {
-  const query = useInfiniteQuery({
-    queryKey: recordsKey(table.id),
-    queryFn: ({ pageParam }) => api.listRecords(table.id, pageParam),
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.nextCursor,
-    // Reloading by itself could overwrite changes that are being saved.
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  return <QueryState query={query}>{() => <LoadedGrid table={table} query={query} />}</QueryState>;
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [editing, setEditing] = useState<Editing>();
+  const wanted = useSettled(JSON.stringify(toView(draft, table.fields)), TYPING_PAUSE);
+  const [shown, setShown] = useState(wanted);
+  const query = useInfiniteQuery(recordsQuery(table.id, shown));
+  // The records on screen stay, and can be edited, until the new ones are there.
+  const next = useInfiniteQuery(recordsQuery(table.id, wanted));
+  if (wanted !== shown && next.data && !editing) setShown(wanted);
+
+  return (
+    <QueryState query={query}>
+      {() => (
+        <LoadedGrid
+          table={table}
+          query={query}
+          next={next}
+          view={{ draft, setDraft, wanted, shown }}
+          editing={editing}
+          setEditing={setEditing}
+        />
+      )}
+    </QueryState>
+  );
+}
+
+/** The record is remembered, because it can move while it is being edited. */
+interface Editing {
+  kind: 'text' | 'picker';
+  recordId: string;
 }
 
 interface LoadedGridProps {
   table: TableDetail;
   query: {
-    data?: { pages: { records: ReturnType<TableEditor['records']> }[] };
+    data?: RecordPages;
     hasNextPage: boolean;
     isFetching: boolean;
     isFetchNextPageError: boolean;
     fetchNextPage: () => Promise<unknown>;
   };
+  next: { isFetching: boolean; error: Error | null };
+  view: {
+    draft: ViewDraft;
+    setDraft: (draft: ViewDraft) => void;
+    wanted: string;
+    shown: string;
+  };
+  editing: Editing | undefined;
+  setEditing: (editing: Editing | undefined) => void;
 }
 
-function LoadedGrid({ table, query }: LoadedGridProps) {
+function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGridProps) {
   const queryClient = useQueryClient();
-  const [editor] = useState(() => new TableEditor(queryClient, table.id));
+  const [editor] = useState(() => new TableEditor(queryClient, table.id, view.shown));
   const status = useSyncExternalStore(editor.subscribe, editor.getState, editor.getState);
   const [notice, setNotice] = useState<string>();
   const fieldActions = useFields(table, editor, setNotice);
@@ -88,9 +120,21 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
 
   const [selection, setSelection] = useState<Selection>(single({ row: 0, col: 0 }));
   const [focused, setFocused] = useState(false);
-  const [editing, setEditing] = useState<'text' | 'picker'>();
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const { wanted, shown } = view;
+  const [selectedIn, setSelectedIn] = useState(shown);
+  if (selectedIn !== shown) {
+    setSelectedIn(shown);
+    setSelection(single({ row: 0, col: 0 }));
+  }
+  useEffect(() => editor.startSwitch(), [editor, wanted]);
+  useEffect(() => {
+    editor.show(shown);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [editor, shown]);
 
   // Rows and columns can disappear, so the stored selection is kept inside the table.
   const last = { row: records.length - 1, col: fields.length - 1 };
@@ -99,6 +143,12 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
     col: clamp(col, last.col),
   });
   const active = inside(selection.active);
+  let editedIsGone = false;
+  if (editing && records[active.row]?.id !== editing.recordId) {
+    const row = records.findIndex(({ id }) => id === editing.recordId);
+    if (row >= 0) active.row = row;
+    else editedIsGone = true;
+  }
   const end = inside(selection.end);
   const range = toRange({ active, end });
   const hasCells = records.length > 0 && fields.length > 0;
@@ -117,8 +167,11 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
   const nearEnd = (visibleRows.at(-1)?.index ?? 0) >= records.length - LOAD_AHEAD;
   useEffect(() => {
-    if (nearEnd && hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage();
-  }, [nearEnd, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+    if (!nearEnd || !hasNextPage || isFetching || isFetchNextPageError) return;
+    // Right after a switch, the query still points to the old view until all effects have run.
+    const timer = setTimeout(() => void fetchNextPage());
+    return () => clearTimeout(timer);
+  }, [shown, nearEnd, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
   useEffect(() => {
     if (!status.saving) return;
@@ -175,6 +228,10 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
 
   function setActiveCell(value: CellValue) {
     if (!field) return;
+    if (editedIsGone) {
+      setNotice('Not changed. This record is no longer here.');
+      return;
+    }
     setNotice(undefined);
     void editor.apply({ changes: changesFor([{ row: active.row, field, value }]) });
   }
@@ -188,15 +245,15 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
     } else if (field.type === 'TEXT' || field.type === 'NUMBER') {
       input.value = formatCell(field, value);
       input.setSelectionRange(input.value.length, input.value.length);
-      setEditing('text');
+      setEditing({ kind: 'text', recordId: record.id });
     } else {
-      setEditing('picker');
+      setEditing({ kind: 'picker', recordId: record.id });
     }
   }
 
   function stopTextEditing(save: boolean) {
     const input = inputRef.current;
-    if (editing !== 'text' || !input || !field) return;
+    if (editing?.kind !== 'text' || !input || !field) return;
     const value = parseCell(field, input.value);
     input.value = '';
     setEditing(undefined);
@@ -206,12 +263,12 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
   }
 
   function onInput() {
-    if (editing || !field || !inputRef.current) return;
+    if (editing || !field || !record || !inputRef.current) return;
     if (field.type === 'SELECT' || field.type === 'CHECKBOX') {
       inputRef.current.value = '';
-      if (field.type === 'SELECT') setEditing('picker');
+      if (field.type === 'SELECT') setEditing({ kind: 'picker', recordId: record.id });
     } else {
-      setEditing('text');
+      setEditing({ kind: 'text', recordId: record.id });
     }
   }
 
@@ -234,7 +291,7 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
     // While composing text (Hindi, Japanese, ...), keys belong to the input method.
     if (event.nativeEvent.isComposing || event.target !== inputRef.current) return;
 
-    if (editing === 'text') {
+    if (editing?.kind === 'text') {
       if (event.key === 'Escape') stopTextEditing(false);
       else if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
         stopTextEditing(true);
@@ -251,6 +308,8 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
     const key = event.key.toLowerCase();
     if (command && key === 'z') runHistory(event.shiftKey ? 'redo' : 'undo');
     else if (command && key === 'y') runHistory('redo');
+    // The browser's own search only sees the rows that are drawn.
+    else if (command && key === 'f') searchRef.current?.select();
     else if (!hasCells) return;
     else if (command && key === 'a') setSelection({ active: { row: 0, col: 0 }, end: last });
     else if (key === 'enter' || key === 'f2') startEditing();
@@ -378,7 +437,11 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
     await editor.apply({}, [{}]);
     if (editor.getState().error) return;
     if (editor.hasMore()) {
-      setNotice('The new record is at the end of the table.');
+      setNotice(
+        shown === '{}'
+          ? 'The new record is at the end of the table.'
+          : 'The new record was added. Where it shows depends on the search, filter and sort.',
+      );
       return;
     }
     select(single({ row: editor.records().length - 1, col: 0 }));
@@ -393,6 +456,8 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
     focusGrid();
   }
 
+  const switching = wanted !== shown;
+  const total = pages?.[0]?.total ?? records.length;
   const selectedRows = hasCells ? range.bottom - range.top + 1 : 0;
   const cellLabel = field ? `${field.name}, row ${active.row + 1}` : 'Table';
   const cellStyle = {
@@ -433,22 +498,33 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
           <Trash2 />
           {selectedRows > 1 ? `Delete ${selectedRows} records` : 'Delete record'}
         </Button>
-        {status.error ? (
+        <ViewControls
+          fields={table.fields}
+          draft={view.draft}
+          onChange={view.setDraft}
+          searchRef={searchRef}
+        />
+        {status.error || (switching && next.error) ? (
           <p role="alert" className="text-sm text-destructive">
-            Not saved. {status.error}
+            {status.error
+              ? `Not saved. ${status.error}`
+              : `The records could not be loaded. ${next.error?.message}`}
           </p>
         ) : (
           <p role="status" className="text-sm text-muted-foreground">
-            {notice ?? (status.saving ? 'Saving…' : '')}
+            {notice ?? (status.saving ? 'Saving…' : switching && next.isFetching ? 'Loading…' : '')}
           </p>
         )}
+        <p className="ml-auto text-sm text-muted-foreground">
+          {total === 1 ? '1 record' : `${total.toLocaleString()} records`}
+        </p>
       </div>
 
       <div
         ref={scrollRef}
         role="grid"
         aria-label={table.name}
-        aria-rowcount={hasNextPage ? -1 : records.length + 1}
+        aria-rowcount={total + 1}
         aria-colcount={fields.length + 1}
         aria-multiselectable
         className="relative min-h-0 flex-1 overflow-auto rounded-t-lg border select-none"
@@ -464,7 +540,13 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
         }}
       >
         <div className="relative" style={{ width: totalWidth }}>
-          <GridHeader fields={fields} actions={fieldActions} onResizePreview={setPreview} />
+          <GridHeader
+            fields={fields}
+            actions={fieldActions}
+            sort={view.draft.sort}
+            onSort={(sort) => view.setDraft({ ...view.draft, sort: [sort] })}
+            onResizePreview={setPreview}
+          />
           <div role="rowgroup" className="relative" style={{ height: virtualizer.getTotalSize() }}>
             {visibleRows.map(({ index }) => {
               const selected = index >= range.top && index <= range.bottom;
@@ -495,7 +577,7 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
             spellCheck={false}
             className={cn(
               'absolute z-20 resize-none overflow-hidden bg-background px-3 py-2 text-sm outline-2 -outline-offset-2 outline-blue-600',
-              editing !== 'text' && 'pointer-events-none opacity-0',
+              editing?.kind !== 'text' && 'pointer-events-none opacity-0',
               field?.type === 'NUMBER' && 'text-right',
             )}
             style={cellStyle}
@@ -509,7 +591,7 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
               stopTextEditing(true);
             }}
           />
-          {editing === 'picker' && field && record && (
+          {editing?.kind === 'picker' && field && record && (
             <PickerEditor
               key={`${record.id} ${field.id}`}
               field={field}
@@ -527,7 +609,9 @@ function LoadedGrid({ table, query }: LoadedGridProps) {
         </div>
         {records.length === 0 && (
           <p className="sticky left-0 p-6 text-sm text-muted-foreground">
-            No records yet. Add the first one, or paste rows from a spreadsheet.
+            {shown === '{}'
+              ? 'No records yet. Add the first one, or paste rows from a spreadsheet.'
+              : 'No records match the search and filter.'}
           </p>
         )}
         {isFetchNextPageError && (

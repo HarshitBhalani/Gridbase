@@ -1,15 +1,19 @@
-import type {
-  BaseDetail,
-  BaseSummary,
-  CreateFieldInput,
-  Field,
-  RecordPage,
-  TableDetail,
-  TableRecord,
-  TableSummary,
-  UpdateFieldInput,
-  WorkspaceDetail,
-  WorkspaceSummary,
+import {
+  DEFAULT_RECORDS_PER_PAGE,
+  MAX_RECORDS_PER_PAGE,
+  type BaseDetail,
+  type BaseSummary,
+  type CreateFieldInput,
+  type Field,
+  type QueryRecordsInput,
+  type RecordPage,
+  type RecordView,
+  type TableDetail,
+  type TableRecord,
+  type TableSummary,
+  type UpdateFieldInput,
+  type WorkspaceDetail,
+  type WorkspaceSummary,
 } from '@gridbase/shared';
 
 export type RecordValues = TableRecord['values'];
@@ -53,11 +57,13 @@ export const api = {
     request<Field>('POST', `${at('tables', tableId)}/fields`, field),
   updateField: (id: string, changes: UpdateFieldInput) =>
     request<Field>('PATCH', at('fields', id), changes),
-  listRecords: (tableId: string, cursor: string | null) =>
-    request<RecordPage>(
-      'GET',
-      `${at('tables', tableId)}/records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
-    ),
+  /** The first page is small, to show something quickly. */
+  queryRecords: (tableId: string, view: RecordView, cursor: string | null) =>
+    request<RecordPage>('POST', `${at('tables', tableId)}/records/query`, {
+      ...view,
+      cursor: cursor ?? undefined,
+      limit: cursor ? MAX_RECORDS_PER_PAGE : DEFAULT_RECORDS_PER_PAGE,
+    } satisfies QueryRecordsInput),
   reorderFields: (tableId: string, fieldIds: string[]) =>
     request<void>('PUT', `${at('tables', tableId)}/field-order`, { fieldIds }),
   createRecords: (tableId: string, records: { values: RecordValues }[]) =>
