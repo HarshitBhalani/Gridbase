@@ -16,6 +16,7 @@
     "@base-ui/react": "^1.10.0",
     "@gridbase/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.10",
+    "@tanstack/react-virtual": "^3.15.4",
     "better-auth": "^1.7.32",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

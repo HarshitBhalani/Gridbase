@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './cell-text.js';
+
 export const NAME_MAX_LENGTH = 100;
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -52,6 +54,11 @@ export const MAX_CHOICES = 200;
 export const MAX_TEXT_LENGTH = 100_000;
 export const MAX_RECORDS_PER_WRITE = 50;
 export const MAX_RECORDS_PER_PAGE = 100;
+/** For requests that only name records, such as deleting. */
+export const MAX_IDS_PER_REQUEST = 500;
+export const DEFAULT_FIELD_WIDTH = 200;
+export const MIN_FIELD_WIDTH = 60;
+export const MAX_FIELD_WIDTH = 1000;
 
 /** One option of a SELECT field. Records store its ID, so it can be renamed freely. */
 export interface Choice {
@@ -63,6 +70,8 @@ export interface Field {
   id: string;
   name: string;
   type: FieldType;
+  /** Column width in pixels. */
+  width: number;
   /** Empty unless the type is SELECT. */
   choices: Choice[];
 }
@@ -96,14 +105,22 @@ export type CreateFieldInput = z.input<typeof createFieldInput>;
 export const updateFieldInput = z
   .strictObject({
     name: name.optional(),
+    width: z.number().int().min(MIN_FIELD_WIDTH).max(MAX_FIELD_WIDTH).optional(),
     choices: z
       .array(z.strictObject({ id: idParam.optional(), name }))
       .max(MAX_CHOICES)
       .refine(uniqueNames, UNIQUE_CHOICES)
       .optional(),
   })
-  .refine((field) => field.name !== undefined || field.choices !== undefined, 'Nothing to change');
+  .refine(
+    (field) => Object.values(field).some((value) => value !== undefined),
+    'Nothing to change',
+  );
 export type UpdateFieldInput = z.infer<typeof updateFieldInput>;
+
+/** All field IDs of a table in their new order. */
+export const fieldOrderInput = z.strictObject({ fieldIds: z.array(idParam).max(MAX_FIELDS) });
+export type FieldOrderInput = z.infer<typeof fieldOrderInput>;
 
 /**
  * TEXT: string, NUMBER: number, DATE: "2026-12-31", CHECKBOX: boolean, SELECT: choice ID.
@@ -151,5 +168,8 @@ export const updateRecordsInput = z.strictObject({
 });
 export type UpdateRecordsInput = z.infer<typeof updateRecordsInput>;
 
-export const deleteRecordsInput = z.strictObject({ ids: upToLimit(idParam) });
-export type DeleteRecordsInput = z.infer<typeof deleteRecordsInput>;
+/** For deleting records and for bringing them back. */
+export const recordIdsInput = z.strictObject({
+  ids: z.array(idParam).min(1).max(MAX_IDS_PER_REQUEST),
+});
+export type RecordIdsInput = z.infer<typeof recordIdsInput>;
