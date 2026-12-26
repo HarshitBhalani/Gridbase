@@ -94,6 +94,7 @@ model Workspace {
   updatedAt DateTime          @updatedAt
   members   WorkspaceMember[]
   bases     Base[]
+  apiUsage  ApiUsage[]
 
   @@map("workspace")
 }
@@ -119,6 +120,7 @@ model Base {
   updatedAt   DateTime  @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   tables      Table[]
+  apiKeys     ApiKey[]
 
   @@index([workspaceId])
   @@map("base")
@@ -161,4 +163,57 @@ model Field {
 
   @@unique([tableId, name])
   @@map("field")
+}
+
+enum ApiAccess {
+  READ
+  WRITE
+}
+
+/// Gives a program access to one base. The key itself is never stored, only its hash.
+model ApiKey {
+  id         String    @id
+  baseId     String
+  name       String
+  hash       String    @unique
+  /// The first characters of the key, to recognise it by.
+  hint       String
+  access     ApiAccess
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  base       Base      @relation(fields: [baseId], references: [id], onDelete: Cascade)
+
+  @@index([baseId])
+  @@map("api_key")
+}
+
+/// Log of public API requests, kept for a few days. No relations, so writing it never fails
+/// because something was deleted meanwhile.
+model ApiRequest {
+  id         BigInt   @id @default(autoincrement())
+  baseId     String
+  keyId      String
+  method     String
+  path       String
+  status     Int
+  durationMs Int
+  createdAt  DateTime
+
+  @@index([baseId, id])
+  @@index([createdAt])
+  @@map("api_request")
+}
+
+/// Public API requests per workspace and day (UTC).
+model ApiUsage {
+  workspaceId String
+  day         DateTime  @db.Date
+  count       Int
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, day])
+  @@index([day])
+  @@map("api_usage")
 }

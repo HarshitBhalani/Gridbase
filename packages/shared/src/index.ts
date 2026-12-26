@@ -233,3 +233,53 @@ export const recordIdsInput = z.strictObject({
   ids: z.array(idParam).min(1).max(MAX_IDS_PER_REQUEST),
 });
 export type RecordIdsInput = z.infer<typeof recordIdsInput>;
+
+/** Limits of the public API, which are lower than those of the web app. */
+export const API_RECORDS_PER_PAGE = 100;
+export const MAX_ACTIVE_API_KEYS = 20;
+
+export const API_ACCESS = ['READ', 'WRITE'] as const;
+export type ApiAccess = (typeof API_ACCESS)[number];
+
+export const createApiKeyInput = z.strictObject({
+  name,
+  access: z.enum(API_ACCESS),
+  /** Null for a key that does not expire. */
+  expiresInDays: z.number().int().min(1).max(365).nullable(),
+});
+export type CreateApiKeyInput = z.infer<typeof createApiKeyInput>;
+
+export interface ApiKeySummary {
+  id: string;
+  name: string;
+  /** The first characters of the key. */
+  hint: string;
+  access: ApiAccess;
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface CreatedApiKey extends ApiKeySummary {
+  /** The whole key. This is the only time it is shown. */
+  key: string;
+}
+
+export interface ApiRequestLog {
+  id: string;
+  keyId: string;
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface ApiActivity {
+  /** Requests of the whole workspace today (UTC). */
+  usedToday: number;
+  dailyLimit: number;
+  /** The latest requests to this base, newest first. */
+  requests: ApiRequestLog[];
+}

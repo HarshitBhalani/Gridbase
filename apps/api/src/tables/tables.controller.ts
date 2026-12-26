@@ -55,7 +55,7 @@ export class TablesController {
 
   @Get('tables/:id')
   get(@Session() { user }: UserSession, @Id() id: string) {
-    return this.tables.get(user.id, id);
+    return this.tables.get({ userId: user.id }, id);
   }
 
   @Patch('tables/:id')
@@ -113,7 +113,7 @@ export class TablesController {
     @Id() id: string,
     @Query({ schema: listRecordsQuery }) query: ListRecordsQuery,
   ) {
-    return this.records.list(user.id, id, query);
+    return this.records.list({ userId: user.id }, id, query);
   }
 
   /** Like listRecords, with search, filter and sort. They can be too long for a URL. */
@@ -124,7 +124,7 @@ export class TablesController {
     @Id() id: string,
     @Body({ schema: queryRecordsInput }) body: QueryRecordsInput,
   ) {
-    return this.records.list(user.id, id, body);
+    return this.records.list({ userId: user.id }, id, body);
   }
 
   @Post('tables/:id/records')
@@ -133,7 +133,7 @@ export class TablesController {
     @Id() id: string,
     @Body({ schema: createRecordsInput }) body: CreateRecordsInput,
   ) {
-    return this.records.create(user.id, id, body);
+    return this.records.create({ userId: user.id }, id, body);
   }
 
   @Patch('tables/:id/records')
@@ -142,7 +142,7 @@ export class TablesController {
     @Id() id: string,
     @Body({ schema: updateRecordsInput }) body: UpdateRecordsInput,
   ) {
-    return this.records.update(user.id, id, body);
+    return this.records.update({ userId: user.id }, id, body);
   }
 
   // POST, because some proxies drop the body of a DELETE request.
@@ -153,7 +153,7 @@ export class TablesController {
     @Id() id: string,
     @Body({ schema: recordIdsInput }) body: RecordIdsInput,
   ) {
-    return this.records.remove(user.id, id, body.ids);
+    return this.records.remove({ userId: user.id }, id, body.ids);
   }
 
   @Post('tables/:id/records/restore')
@@ -163,6 +163,6 @@ export class TablesController {
     @Id() id: string,
     @Body({ schema: recordIdsInput }) body: RecordIdsInput,
   ) {
-    return this.records.restore(user.id, id, body.ids);
+    return this.records.restore({ userId: user.id }, id, body.ids);
   }
 }

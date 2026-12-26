@@ -6,10 +6,8 @@ import type { Env } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { PrismaService } from './database/prisma.service.js';
 import { HealthController } from './health/health.controller.js';
-import { DataTables } from './tables/data-tables.js';
-import { RecordsService } from './tables/records.service.js';
-import { TablesController } from './tables/tables.controller.js';
-import { TablesService } from './tables/tables.service.js';
+import { PublicApiModule } from './public-api/public-api.module.js';
+import { TablesModule } from './tables/tables.module.js';
 import { WorkspacesController } from './workspaces/workspaces.controller.js';
 import { WorkspacesService } from './workspaces/workspaces.service.js';
 
@@ -17,6 +15,8 @@ import { WorkspacesService } from './workspaces/workspaces.service.js';
   imports: [
     ConfigModule,
     DatabaseModule,
+    TablesModule,
+    PublicApiModule,
     // Also adds a global guard: every route needs a login unless marked @AllowAnonymous().
     AuthModule.forRootAsync({
       inject: [PrismaService, ENV],
@@ -28,7 +28,7 @@ import { WorkspacesService } from './workspaces/workspaces.service.js';
       }),
     }),
   ],
-  controllers: [HealthController, WorkspacesController, TablesController],
-  providers: [DataTables, WorkspacesService, TablesService, RecordsService],
+  controllers: [HealthController, WorkspacesController],
+  providers: [WorkspacesService],
 })
 export class AppModule {}

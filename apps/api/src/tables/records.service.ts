@@ -17,7 +17,7 @@ import { newId } from '../common/id.js';
 import { DataTables, type DataDatabase } from './data-tables.js';
 import { createValueParser, toField, type ValueParser } from './field-values.js';
 import { afterCursor, matching, readCursor, sortKeys, toCursor } from './record-query.js';
-import { TablesService } from './tables.service.js';
+import { TablesService, type Scope } from './tables.service.js';
 
 type Row = Record<string, unknown> & {
   id: string;
@@ -33,8 +33,8 @@ export class RecordsService {
     private readonly dataTables: DataTables,
   ) {}
 
-  async list(userId: string, tableId: string, query: QueryRecordsInput): Promise<RecordPage> {
-    const { fields } = await this.tables.get(userId, tableId);
+  async list(scope: Scope, tableId: string, query: QueryRecordsInput): Promise<RecordPage> {
+    const { fields } = await this.tables.get(scope, tableId);
     const keys = sortKeys(fields, query.sort);
     const position = query.cursor === undefined ? undefined : readCursor(keys, query.cursor);
     const matches = this.dataTables.db
@@ -67,12 +67,25 @@ export class RecordsService {
     };
   }
 
+  async find(scope: Scope, tableId: string, id: string): Promise<TableRecord> {
+    const { fields } = await this.tables.get(scope, tableId);
+    const row = await this.dataTables.db
+      .selectFrom(asTable(tableId))
+      .select(columns(fields))
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst()
+      .catch(reportFailedRead);
+    if (!row) throw new NotFoundException(`Record not found: ${id}`);
+    return toRecord(row as Row, fields);
+  }
+
   async create(
-    userId: string,
+    scope: Scope,
     tableId: string,
     { records }: CreateRecordsInput,
   ): Promise<TableRecord[]> {
-    return this.write(userId, tableId, async (db, fields, parse) => {
+    return this.write(scope, tableId, async (db, fields, parse) => {
       const rows = await db
         .insertInto(asTable(tableId))
         .values(records.map(({ values }) => ({ id: newId('rec'), ...parse(values) })))
@@ -84,11 +97,11 @@ export class RecordsService {
 
   /** Changes only the given cells. If one record is missing, none are changed. */
   async update(
-    userId: string,
+    scope: Scope,
     tableId: string,
     { records }: UpdateRecordsInput,
   ): Promise<TableRecord[]> {
-    return this.write(userId, tableId, async (db, fields, parse) => {
+    return this.write(scope, tableId, async (db, fields, parse) => {
       const parsed = records.map(({ id, values }) => ({ id, values: parse(values) }));
       const updated = new Map<string, TableRecord>();
       // Always in the same order, so two overlapping updates cannot block each other forever.
@@ -111,8 +124,8 @@ export class RecordsService {
    * Moves records to the trash, where `restore` can bring them back for a while.
    * Records that are already gone are ignored, so a repeated request is harmless.
    */
-  async remove(userId: string, tableId: string, ids: string[]): Promise<void> {
-    await this.write(userId, tableId, async (db) => {
+  async remove(scope: Scope, tableId: string, ids: string[]): Promise<void> {
+    await this.write(scope, tableId, async (db) => {
       const found = await lockRecords(db, tableId, ids);
       if (found.length === 0) return;
       await db
@@ -129,8 +142,8 @@ export class RecordsService {
   }
 
   /** Puts deleted records back in their old place. If one is gone for good, none are restored. */
-  async restore(userId: string, tableId: string, ids: string[]): Promise<void> {
-    await this.write(userId, tableId, async (db) => {
+  async restore(scope: Scope, tableId: string, ids: string[]): Promise<void> {
+    await this.write(scope, tableId, async (db) => {
       const found = await lockRecords(db, tableId, ids);
       if (found.length !== new Set(ids).size) {
         throw new NotFoundException('These records can no longer be restored');
@@ -144,11 +157,11 @@ export class RecordsService {
   }
 
   private async write<T>(
-    userId: string,
+    scope: Scope,
     tableId: string,
     run: (db: Transaction<DataDatabase>, fields: Field[], parse: ValueParser) => Promise<T>,
   ): Promise<T> {
-    await this.tables.get(userId, tableId);
+    await this.tables.get(scope, tableId);
     return this.dataTables.db.transaction().execute(async (db) => {
       // Fields cannot change until this write is done, so values are checked against what is
       // really there. Other writes are not blocked.

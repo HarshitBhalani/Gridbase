@@ -22,6 +22,9 @@ import { fieldSelect, toField } from './field-values.js';
 
 const memberOf = (userId: string) => ({ workspace: { members: { some: { userId } } } });
 
+/** Whose tables may be used: those a signed-in user can see, or those of an API key's base. */
+export type Scope = { userId: string } | { baseId: string };
+
 /** As in WorkspacesService, anything the user may not see is reported as "not found". */
 @Injectable()
 export class TablesService {
@@ -30,9 +33,12 @@ export class TablesService {
     private readonly dataTables: DataTables,
   ) {}
 
-  async get(userId: string, tableId: string): Promise<TableDetail> {
+  async get(scope: Scope, tableId: string): Promise<TableDetail> {
     const table = await this.prisma.table.findFirst({
-      where: { id: tableId, base: memberOf(userId) },
+      where: {
+        id: tableId,
+        base: 'userId' in scope ? memberOf(scope.userId) : { id: scope.baseId },
+      },
       select: {
         id: true,
         name: true,
@@ -67,7 +73,7 @@ export class TablesService {
   }
 
   async rename(userId: string, tableId: string, name: string): Promise<TableSummary> {
-    await this.get(userId, tableId);
+    await this.get({ userId }, tableId);
     return this.prisma.table.update({
       where: { id: tableId },
       data: { name },
@@ -76,7 +82,7 @@ export class TablesService {
   }
 
   async remove(userId: string, tableId: string): Promise<void> {
-    await this.get(userId, tableId);
+    await this.get({ userId }, tableId);
     await this.dataTables.transaction(async (tx) => {
       await lockTable(tx, tableId);
       await this.dataTables.dropAll(tx, { id: tableId });
@@ -89,7 +95,7 @@ export class TablesService {
     tableId: string,
     input: z.output<typeof createFieldInput>,
   ): Promise<Field> {
-    await this.get(userId, tableId);
+    await this.get({ userId }, tableId);
     return this.dataTables.transaction(async (tx) => {
       await lockTable(tx, tableId);
       const fields = await tx.field.findMany({
@@ -133,7 +139,7 @@ export class TablesService {
   }
 
   async reorderFields(userId: string, tableId: string, fieldIds: string[]): Promise<void> {
-    await this.get(userId, tableId);
+    await this.get({ userId }, tableId);
     await this.dataTables.transaction(async (tx) => {
       await lockTable(tx, tableId);
       const fields = await tx.field.findMany({ where: { tableId }, select: { id: true } });

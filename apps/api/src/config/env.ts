@@ -11,6 +11,9 @@ const envSchema = z.object({
   /** Address people open in the browser. */
   WEB_URL: z.url({ protocol: /^https?$/ }),
   BETTER_AUTH_SECRET: z.string().min(32),
+  API_RATE_PER_SECOND: z.coerce.number().int().min(1).default(10),
+  API_RATE_PER_DAY: z.coerce.number().int().min(1).default(10_000),
+  API_WRONG_KEYS_PER_MINUTE: z.coerce.number().int().min(1).default(20),
   TRUSTED_PROXIES: z
     .string()
     .default('')

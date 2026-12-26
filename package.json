@@ -21,6 +21,11 @@
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @gridbase/api db:migrate"
   },
+  "pnpm": {
+    "neverBuiltDependencies": [
+      "@scarf/scarf"
+    ]
+  },
   "devDependencies": {
     "prettier": "^3.10.3",
     "turbo": "^2.11.17"

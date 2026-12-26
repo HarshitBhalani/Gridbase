@@ -7,6 +7,9 @@
     "API_URL",
     "WEB_URL",
     "BETTER_AUTH_SECRET",
+    "API_RATE_PER_SECOND",
+    "API_RATE_PER_DAY",
+    "API_WRONG_KEYS_PER_MINUTE",
     "TRUSTED_PROXIES",
     "NODE_ENV",
     "CI"
