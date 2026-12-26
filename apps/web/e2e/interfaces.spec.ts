@@ -204,6 +204,8 @@ test('a record can be opened from the data grid', async ({ page }) => {
   await page.keyboard.press('Space');
   await expect(record.getByLabel('Price')).toHaveValue('275');
   await page.keyboard.press('Escape');
+  // The focus is back in the grid a few milliseconds later.
+  await expect(record).toBeHidden();
   await page.keyboard.press('Control+z');
   await expect(cell(page, 1, 1)).toHaveText('Open');
 });
