@@ -1,6 +1,6 @@
 import type { CellValue, Field } from '@gridbase/shared';
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react';
-import { NativeSelect } from './native-select';
+import { NativeSelect } from '@/components/ui/native-select';
 
 interface PickerEditorProps {
   field: Field;

@@ -7,6 +7,7 @@ import { CreateButton } from '@/components/create-button';
 import { ItemList } from '@/components/item-list';
 import { ItemMenu } from '@/components/item-menu';
 import { QueryState } from '@/components/query-state';
+import { buttonVariants } from '@/components/ui/button';
 import { api } from '@/lib/api';
 
 export default function BasePage({ params }: PageProps<'/app/bases/[baseId]'>) {
@@ -31,10 +32,18 @@ export default function BasePage({ params }: PageProps<'/app/bases/[baseId]'>) {
                 </Link>
                 <h1 className="truncate text-2xl font-semibold tracking-tight">{name}</h1>
               </div>
-              <CreateButton
-                kind="table"
-                onCreate={(tableName) => api.createTable(baseId, tableName).then(refresh)}
-              />
+              <div className="flex gap-2">
+                <Link
+                  href={`/app/bases/${baseId}/api`}
+                  className={buttonVariants({ variant: 'outline' })}
+                >
+                  API
+                </Link>
+                <CreateButton
+                  kind="table"
+                  onCreate={(tableName) => api.createTable(baseId, tableName).then(refresh)}
+                />
+              </div>
             </div>
             <ItemList
               items={tables}

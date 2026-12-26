@@ -18,6 +18,21 @@ pnpm dev
 - Web: http://localhost:3000
 - API: http://localhost:4000/api/health
 
+## Public API
+
+Use the records of a base from your own app. Open a base, choose **API** and create a key:
+
+```bash
+curl "http://localhost:3000/api/v1/bases/BASE_ID/tables/TABLE_ID/records" \
+  -H "Authorization: Bearer $API_KEY"
+```
+
+The reference for all requests is at http://localhost:3000/api/v1/docs. Keep keys on a server: a key
+in a website or app can be read by anyone who opens it.
+
+By default a key can send 10 requests per second and a workspace 10,000 per day. The `API_RATE_*`
+settings in `.env` change this.
+
 ## Checks
 
 ```bash

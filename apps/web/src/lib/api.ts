@@ -1,8 +1,12 @@
 import {
   DEFAULT_RECORDS_PER_PAGE,
   MAX_RECORDS_PER_PAGE,
+  type ApiActivity,
+  type ApiKeySummary,
   type BaseDetail,
   type BaseSummary,
+  type CreateApiKeyInput,
+  type CreatedApiKey,
   type CreateFieldInput,
   type Field,
   type QueryRecordsInput,
@@ -50,6 +54,13 @@ export const api = {
   createBase: (workspaceId: string, name: string) =>
     request<BaseSummary>('POST', `${at('workspaces', workspaceId)}/bases`, { name }),
   getBase: (id: string) => request<BaseDetail>('GET', at('bases', id)),
+  listApiKeys: (baseId: string) =>
+    request<ApiKeySummary[]>('GET', `${at('bases', baseId)}/api-keys`),
+  createApiKey: (baseId: string, key: CreateApiKeyInput) =>
+    request<CreatedApiKey>('POST', `${at('bases', baseId)}/api-keys`, key),
+  revokeApiKey: (id: string) => request<void>('DELETE', at('api-keys', id)),
+  getApiActivity: (baseId: string) =>
+    request<ApiActivity>('GET', `${at('bases', baseId)}/api-activity`),
   createTable: (baseId: string, name: string) =>
     request<TableSummary>('POST', `${at('bases', baseId)}/tables`, { name }),
   getTable: (id: string) => request<TableDetail>('GET', at('tables', id)),
