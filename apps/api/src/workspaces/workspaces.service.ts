@@ -1,13 +1,8 @@
-import type {
-  BaseDetail,
-  BaseSummary,
-  TableSummary,
-  WorkspaceDetail,
-  WorkspaceSummary,
-} from '@gridbase/shared';
+import type { BaseDetail, BaseSummary, WorkspaceDetail, WorkspaceSummary } from '@gridbase/shared';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { newId } from '../common/id.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { DataTables } from '../tables/data-tables.js';
 
 const summary = { id: true, name: true } as const;
 const oldestFirst = [{ createdAt: 'asc' }, { id: 'asc' }] as const;
@@ -18,7 +13,10 @@ const oldestFirst = [{ createdAt: 'asc' }, { id: 'asc' }] as const;
  */
 @Injectable()
 export class WorkspacesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dataTables: DataTables,
+  ) {}
 
   async list(userId: string): Promise<WorkspaceSummary[]> {
     const memberships = await this.prisma.workspaceMember.findMany({
@@ -54,7 +52,13 @@ export class WorkspacesService {
 
   async remove(userId: string, workspaceId: string): Promise<void> {
     await this.requireOwner(userId, workspaceId);
-    await this.prisma.workspace.delete({ where: { id: workspaceId } });
+    await this.dataTables.transaction(async (tx) => {
+      // Locks in this order make a table that is being created right now wait, or be included.
+      await tx.$queryRaw`SELECT id FROM workspace WHERE id = ${workspaceId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM base WHERE "workspaceId" = ${workspaceId} FOR UPDATE`;
+      await this.dataTables.dropAll(tx, { base: { workspaceId } });
+      await tx.workspace.deleteMany({ where: { id: workspaceId } });
+    });
   }
 
   async createBase(userId: string, workspaceId: string, name: string): Promise<BaseSummary> {
@@ -85,25 +89,11 @@ export class WorkspacesService {
 
   async removeBase(userId: string, baseId: string): Promise<void> {
     await this.getBase(userId, baseId);
-    await this.prisma.base.delete({ where: { id: baseId } });
-  }
-
-  async createTable(userId: string, baseId: string, name: string): Promise<TableSummary> {
-    await this.getBase(userId, baseId);
-    return this.prisma.table.create({
-      data: { id: newId('tbl'), baseId, name },
-      select: summary,
+    await this.dataTables.transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM base WHERE id = ${baseId} FOR UPDATE`;
+      await this.dataTables.dropAll(tx, { baseId });
+      await tx.base.deleteMany({ where: { id: baseId } });
     });
-  }
-
-  async renameTable(userId: string, tableId: string, name: string): Promise<TableSummary> {
-    await this.requireTable(userId, tableId);
-    return this.prisma.table.update({ where: { id: tableId }, data: { name }, select: summary });
-  }
-
-  async removeTable(userId: string, tableId: string): Promise<void> {
-    await this.requireTable(userId, tableId);
-    await this.prisma.table.delete({ where: { id: tableId } });
   }
 
   private async membership(userId: string, workspaceId: string) {
@@ -123,13 +113,5 @@ export class WorkspacesService {
   private async requireOwner(userId: string, workspaceId: string) {
     const { role } = await this.membership(userId, workspaceId);
     if (role !== 'OWNER') throw new ForbiddenException('Only the workspace owner can do this');
-  }
-
-  private async requireTable(userId: string, tableId: string) {
-    const table = await this.prisma.table.findFirst({
-      where: { id: tableId, base: { workspace: { members: { some: { userId } } } } },
-      select: { id: true },
-    });
-    if (!table) throw new NotFoundException('Table not found');
   }
 }

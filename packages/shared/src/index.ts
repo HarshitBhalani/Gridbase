@@ -4,11 +4,18 @@ export const NAME_MAX_LENGTH = 100;
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
 
+const name = z
+  .string()
+  .trim()
+  .min(1, 'Enter a name')
+  .max(NAME_MAX_LENGTH)
+  .regex(/^\P{Cc}*$/u, 'Remove line breaks and control characters');
+
 /** Body for creating or renaming a workspace, base or table. */
-export const nameInput = z.strictObject({
-  name: z.string().trim().min(1, 'Enter a name').max(NAME_MAX_LENGTH),
-});
+export const nameInput = z.strictObject({ name });
 export type NameInput = z.infer<typeof nameInput>;
+
+export const idParam = z.string().regex(/^[a-z]+_[0-9a-z]{16}$/, 'Invalid ID');
 
 export type WorkspaceRole = 'OWNER' | 'MEMBER';
 
@@ -36,3 +43,113 @@ export interface WorkspaceSummary {
 export interface WorkspaceDetail extends WorkspaceSummary {
   bases: BaseSummary[];
 }
+
+export const FIELD_TYPES = ['TEXT', 'NUMBER', 'DATE', 'CHECKBOX', 'SELECT'] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+export const MAX_FIELDS = 200;
+export const MAX_CHOICES = 200;
+export const MAX_TEXT_LENGTH = 100_000;
+export const MAX_RECORDS_PER_WRITE = 50;
+export const MAX_RECORDS_PER_PAGE = 100;
+
+/** One option of a SELECT field. Records store its ID, so it can be renamed freely. */
+export interface Choice {
+  id: string;
+  name: string;
+}
+
+export interface Field {
+  id: string;
+  name: string;
+  type: FieldType;
+  /** Empty unless the type is SELECT. */
+  choices: Choice[];
+}
+
+export interface TableDetail extends TableSummary {
+  baseId: string;
+  fields: Field[];
+}
+
+const uniqueNames = (choices: { name: string }[]) =>
+  new Set(choices.map((choice) => choice.name.toLowerCase())).size === choices.length;
+const UNIQUE_CHOICES = 'Choices need different names';
+
+export const createFieldInput = z
+  .strictObject({
+    name,
+    type: z.enum(FIELD_TYPES),
+    choices: z
+      .array(z.strictObject({ name }))
+      .max(MAX_CHOICES)
+      .refine(uniqueNames, UNIQUE_CHOICES)
+      .default([]),
+  })
+  .refine((field) => field.type === 'SELECT' || field.choices.length === 0, {
+    path: ['choices'],
+    message: 'Only a SELECT field has choices',
+  });
+export type CreateFieldInput = z.input<typeof createFieldInput>;
+
+/** `choices` replaces the whole list: keep a choice by sending its ID, add one by leaving it out. */
+export const updateFieldInput = z
+  .strictObject({
+    name: name.optional(),
+    choices: z
+      .array(z.strictObject({ id: idParam.optional(), name }))
+      .max(MAX_CHOICES)
+      .refine(uniqueNames, UNIQUE_CHOICES)
+      .optional(),
+  })
+  .refine((field) => field.name !== undefined || field.choices !== undefined, 'Nothing to change');
+export type UpdateFieldInput = z.infer<typeof updateFieldInput>;
+
+/**
+ * TEXT: string, NUMBER: number, DATE: "2026-12-31", CHECKBOX: boolean, SELECT: choice ID.
+ * Empty cells are null.
+ */
+export type CellValue = string | number | boolean | null;
+
+export interface TableRecord {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Cell values by field ID. */
+  values: Record<string, CellValue>;
+}
+
+export interface RecordPage {
+  records: TableRecord[];
+  /** Pass as `cursor` to get the next page. Null on the last page. */
+  nextCursor: string | null;
+}
+
+// Each value is checked against its field on the server.
+const values = z.record(z.string(), z.unknown());
+const upToLimit = <T extends z.ZodType>(item: T) => z.array(item).min(1).max(MAX_RECORDS_PER_WRITE);
+
+export const listRecordsQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(MAX_RECORDS_PER_PAGE).default(MAX_RECORDS_PER_PAGE),
+  cursor: z
+    .string()
+    .regex(/^\d{1,18}$/, 'Invalid cursor')
+    .optional(),
+});
+export type ListRecordsQuery = z.infer<typeof listRecordsQuery>;
+
+export const createRecordsInput = z.strictObject({
+  records: upToLimit(z.strictObject({ values })),
+});
+export type CreateRecordsInput = z.infer<typeof createRecordsInput>;
+
+export const updateRecordsInput = z.strictObject({
+  records: upToLimit(z.strictObject({ id: idParam, values })).refine(
+    (records) => new Set(records.map((record) => record.id)).size === records.length,
+    'Each record can appear once',
+  ),
+});
+export type UpdateRecordsInput = z.infer<typeof updateRecordsInput>;
+
+export const deleteRecordsInput = z.strictObject({ ids: upToLimit(idParam) });
+export type DeleteRecordsInput = z.infer<typeof deleteRecordsInput>;

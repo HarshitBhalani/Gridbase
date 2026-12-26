@@ -124,6 +124,7 @@ model Base {
   @@map("base")
 }
 
+/// The records live in their own Postgres table, `data.<id>`. See src/tables/data-tables.ts.
 model Table {
   id        String   @id
   baseId    String
@@ -131,7 +132,32 @@ model Table {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   base      Base     @relation(fields: [baseId], references: [id], onDelete: Cascade)
+  fields    Field[]
 
   @@index([baseId])
   @@map("table")
+}
+
+enum FieldType {
+  TEXT
+  NUMBER
+  DATE
+  CHECKBOX
+  SELECT
+}
+
+model Field {
+  id        String    @id
+  tableId   String
+  name      String
+  type      FieldType
+  /// SELECT only: [{ "id": "opt_...", "name": "..." }]
+  choices   Json      @default("[]")
+  position  Int
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  table     Table     @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, name])
+  @@map("field")
 }

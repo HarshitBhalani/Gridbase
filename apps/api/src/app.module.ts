@@ -6,6 +6,10 @@ import type { Env } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { PrismaService } from './database/prisma.service.js';
 import { HealthController } from './health/health.controller.js';
+import { DataTables } from './tables/data-tables.js';
+import { RecordsService } from './tables/records.service.js';
+import { TablesController } from './tables/tables.controller.js';
+import { TablesService } from './tables/tables.service.js';
 import { WorkspacesController } from './workspaces/workspaces.controller.js';
 import { WorkspacesService } from './workspaces/workspaces.service.js';
 
@@ -24,7 +28,7 @@ import { WorkspacesService } from './workspaces/workspaces.service.js';
       }),
     }),
   ],
-  controllers: [HealthController, WorkspacesController],
-  providers: [WorkspacesService],
+  controllers: [HealthController, WorkspacesController, TablesController],
+  providers: [DataTables, WorkspacesService, TablesService, RecordsService],
 })
 export class AppModule {}
