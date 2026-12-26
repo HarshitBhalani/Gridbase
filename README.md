@@ -2,7 +2,15 @@
 
 Open-source data workspace for developers, built on PostgreSQL.
 
-> Early development. Not ready for production use.
+> Early development. Not ready for production use: email addresses are not confirmed and there is no
+> password reset yet.
+
+- **Tables** with text, number, date, checkbox and select fields, in a fast grid that has been
+  tested with 100,000 records
+- **Search, filter, sort** and saved views
+- **CSV** import and export
+- **Public REST API** for your own apps, with API keys, rate limits and a request log
+- **Your data in PostgreSQL**, with one real table for each table you create
 
 ## Run locally
 
@@ -33,6 +41,11 @@ in a website or app can be read by anyone who opens it.
 By default a key can send 10 requests per second and a workspace 10,000 per day. The `API_RATE_*`
 settings in `.env` change this.
 
+## Deploy
+
+[docs/deploy.md](docs/deploy.md) explains how to put Gridbase online with the free plans of Neon,
+Render and Vercel.
+
 ## Checks
 
 ```bash
@@ -58,6 +71,10 @@ pnpm --filter @gridbase/api db:migrate:new --name what_changed
 | `apps/web`        | Next.js web UI             |
 | `apps/api`        | NestJS API                 |
 | `packages/shared` | Types and validation rules |
+
+## Security
+
+Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ## License
 
