@@ -15,6 +15,8 @@ interface DataRow {
   seq: Generated<string>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set while the record is in the trash. */
+  deleted_at: Date | null;
   /** One column per field, named after the field ID. */
   [fieldId: `fld_${string}`]: unknown;
 }
@@ -58,7 +60,8 @@ export class DataTables {
         .addColumn('id', 'text', (column) => column.primaryKey())
         .addColumn('seq', 'bigint', (column) => column.generatedAlwaysAsIdentity().unique())
         .addColumn('created_at', 'timestamptz', (column) => column.notNull().defaultTo(sql`now()`))
-        .addColumn('updated_at', 'timestamptz', (column) => column.notNull().defaultTo(sql`now()`)),
+        .addColumn('updated_at', 'timestamptz', (column) => column.notNull().defaultTo(sql`now()`))
+        .addColumn('deleted_at', 'timestamptz'),
     );
   }
 

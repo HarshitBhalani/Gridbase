@@ -32,6 +32,7 @@ export class RecordsService {
     let select = this.dataTables.db
       .selectFrom(asTable(tableId))
       .select(columns(fields))
+      .where('deleted_at', 'is', null)
       .orderBy('seq')
       // One extra row tells whether there is another page.
       .limit(query.limit + 1);
@@ -75,6 +76,7 @@ export class RecordsService {
           .updateTable(asTable(tableId))
           .set({ ...values, updated_at: sql`now()` })
           .where('id', '=', id)
+          .where('deleted_at', 'is', null)
           .returning(columns(fields))
           .executeTakeFirst();
         if (!row) throw new NotFoundException(`Record not found: ${id}`);
@@ -84,11 +86,40 @@ export class RecordsService {
     });
   }
 
-  /** Records that are already gone are ignored, so a repeated request is harmless. */
+  /**
+   * Moves records to the trash, where `restore` can bring them back for a while.
+   * Records that are already gone are ignored, so a repeated request is harmless.
+   */
   async remove(userId: string, tableId: string, ids: string[]): Promise<void> {
-    await this.write(userId, tableId, (db) =>
-      db.deleteFrom(asTable(tableId)).where('id', 'in', ids.toSorted()).execute(),
-    );
+    await this.write(userId, tableId, async (db) => {
+      const found = await lockRecords(db, tableId, ids);
+      if (found.length === 0) return;
+      await db
+        .updateTable(asTable(tableId))
+        .set({ deleted_at: sql`now()` })
+        .where('id', 'in', found)
+        .where('deleted_at', 'is', null)
+        .execute();
+      await db
+        .deleteFrom(asTable(tableId))
+        .where('deleted_at', '<', sql<Date>`now() - ${TRASH_PERIOD}::interval`)
+        .execute();
+    });
+  }
+
+  /** Puts deleted records back in their old place. If one is gone for good, none are restored. */
+  async restore(userId: string, tableId: string, ids: string[]): Promise<void> {
+    await this.write(userId, tableId, async (db) => {
+      const found = await lockRecords(db, tableId, ids);
+      if (found.length !== new Set(ids).size) {
+        throw new NotFoundException('These records can no longer be restored');
+      }
+      await db
+        .updateTable(asTable(tableId))
+        .set({ deleted_at: null })
+        .where('id', 'in', found)
+        .execute();
+    });
   }
 
   private async write<T>(
@@ -104,12 +135,26 @@ export class RecordsService {
         select id from public."table" where id = ${tableId} for share`.execute(db);
       if (locked.length === 0) throw new NotFoundException('Table not found');
       const { rows } = await sql<Parameters<typeof toField>[0]>`
-        select id, name, type, choices from public.field
+        select id, name, type, width, choices from public.field
         where "tableId" = ${tableId} order by position`.execute(db);
       const fields = rows.map(toField);
       return run(db, fields, createValueParser(fields));
     });
   }
+}
+
+const TRASH_PERIOD = '7 days';
+
+/** Locks in ID order, like `update` does, so overlapping requests cannot block each other. */
+async function lockRecords(db: Transaction<DataDatabase>, tableId: string, ids: string[]) {
+  const rows = await db
+    .selectFrom(asTable(tableId))
+    .select('id')
+    .where('id', 'in', ids)
+    .orderBy('id')
+    .forUpdate()
+    .execute();
+  return rows.map(({ id }) => id);
 }
 
 const asTable = (tableId: string) => tableId as `tbl_${string}`;

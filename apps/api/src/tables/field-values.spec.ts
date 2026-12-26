@@ -8,6 +8,7 @@ function parse(type: FieldType, value: unknown) {
     id: 'fld_1',
     name: 'Field',
     type,
+    width: 200,
     choices: type === 'SELECT' ? [CHOICE] : [],
   };
   return createValueParser([field])({ fld_1: value }).fld_1;

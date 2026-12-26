@@ -125,10 +125,26 @@ export class TablesService {
       }
       const updated = await tx.field.update({
         where: { id: fieldId },
-        data: { name: input.name, choices: choices && toJson(choices) },
+        data: { name: input.name, width: input.width, choices: choices && toJson(choices) },
         select: fieldSelect,
       });
       return toField(updated);
+    });
+  }
+
+  async reorderFields(userId: string, tableId: string, fieldIds: string[]): Promise<void> {
+    await this.get(userId, tableId);
+    await this.dataTables.transaction(async (tx) => {
+      await lockTable(tx, tableId);
+      const fields = await tx.field.findMany({ where: { tableId }, select: { id: true } });
+      const given = new Set(fieldIds);
+      if (fieldIds.length !== fields.length || fields.some(({ id }) => !given.has(id))) {
+        throw new ConflictException('The fields of this table have changed. Load it again.');
+      }
+      await tx.$executeRaw`
+        UPDATE field SET position = new.position - 1
+        FROM unnest(${fieldIds}::text[]) WITH ORDINALITY AS new(id, position)
+        WHERE field.id = new.id`;
     });
   }
 

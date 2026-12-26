@@ -19,7 +19,13 @@ export const columnTypes = {
   SELECT: sql`text`,
 } satisfies Record<FieldType, unknown>;
 
-export const fieldSelect = { id: true, name: true, type: true, choices: true } as const;
+export const fieldSelect = {
+  id: true,
+  name: true,
+  type: true,
+  width: true,
+  choices: true,
+} as const;
 
 export function toField(row: Pick<FieldModel, keyof typeof fieldSelect>): Field {
   return { ...row, choices: row.choices as unknown as Choice[] };

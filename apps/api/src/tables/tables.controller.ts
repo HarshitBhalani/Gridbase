@@ -1,20 +1,33 @@
 import {
   createFieldInput,
   createRecordsInput,
-  deleteRecordsInput,
+  fieldOrderInput,
   idParam,
   listRecordsQuery,
   nameInput,
+  recordIdsInput,
   updateFieldInput,
   updateRecordsInput,
   type CreateRecordsInput,
-  type DeleteRecordsInput,
+  type FieldOrderInput,
   type ListRecordsQuery,
   type NameInput,
+  type RecordIdsInput,
   type UpdateFieldInput,
   type UpdateRecordsInput,
 } from '@gridbase/shared';
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import type { z } from 'zod';
 import { RecordsService } from './records.service.js';
@@ -67,6 +80,16 @@ export class TablesController {
     return this.tables.createField(user.id, id, body);
   }
 
+  @Put('tables/:id/field-order')
+  @HttpCode(204)
+  reorderFields(
+    @Session() { user }: UserSession,
+    @Id() id: string,
+    @Body({ schema: fieldOrderInput }) body: FieldOrderInput,
+  ) {
+    return this.tables.reorderFields(user.id, id, body.fieldIds);
+  }
+
   @Patch('fields/:id')
   updateField(
     @Session() { user }: UserSession,
@@ -115,8 +138,18 @@ export class TablesController {
   removeRecords(
     @Session() { user }: UserSession,
     @Id() id: string,
-    @Body({ schema: deleteRecordsInput }) body: DeleteRecordsInput,
+    @Body({ schema: recordIdsInput }) body: RecordIdsInput,
   ) {
     return this.records.remove(user.id, id, body.ids);
+  }
+
+  @Post('tables/:id/records/restore')
+  @HttpCode(204)
+  restoreRecords(
+    @Session() { user }: UserSession,
+    @Id() id: string,
+    @Body({ schema: recordIdsInput }) body: RecordIdsInput,
+  ) {
+    return this.records.restore(user.id, id, body.ids);
   }
 }

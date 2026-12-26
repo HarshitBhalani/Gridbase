@@ -136,7 +136,79 @@ describe('fields and records', () => {
         .expect(204);
     await remove();
     await remove();
+    await owner
+      .post(`/api/tables/${id}/records/delete`)
+      .send({ ids: ['rec_zzzzzzzzzzzzzzzz'] })
+      .expect(204);
     expect((await records(id)).map((record) => record.id)).toEqual([second!.id]);
+  });
+
+  it('restores deleted records in their old place with their values', async () => {
+    const { id, name } = await newTable();
+    const created = await addRecords(id, ...['A', 'B', 'C'].map((text) => ({ [name.id]: text })));
+    const path = `/api/tables/${id}/records`;
+    const ids = [created[0]!.id, created[1]!.id];
+    await owner.post(`${path}/delete`).send({ ids }).expect(204);
+    expect(await records(id)).toEqual([created[2]]);
+    // A record in the trash cannot be edited.
+    await owner
+      .patch(path)
+      .send({ records: [{ id: ids[0], values: { [name.id]: 'X' } }] })
+      .expect(404);
+
+    await stranger.post(`${path}/restore`).send({ ids }).expect(404);
+    await owner
+      .post(`${path}/restore`)
+      .send({ ids: [...ids, 'rec_zzzzzzzzzzzzzzzz'] })
+      .expect(404);
+    await owner
+      .post(`${path}/restore`)
+      .send({ ids: ['rec_zzzzzzzzzzzzzzzz'] })
+      .expect(404);
+    expect(await records(id)).toHaveLength(1);
+    await owner.post(`${path}/restore`).send({ ids }).expect(204);
+    expect(await records(id)).toEqual(created);
+  });
+
+  it('empties the trash after 7 days', async () => {
+    const { id } = await newTable();
+    const [old, recent] = await addRecords(id, {}, {});
+    const pool = app.get<Pool>(PG_POOL);
+    await pool.query(
+      `UPDATE data."${id}" SET deleted_at = now() - interval '8 days' WHERE id = $1`,
+      [old!.id],
+    );
+    await owner
+      .post(`/api/tables/${id}/records/delete`)
+      .send({ ids: [recent!.id] })
+      .expect(204);
+    const { rows } = await pool.query(`SELECT id FROM data."${id}"`);
+    expect(rows).toEqual([{ id: recent!.id }]);
+  });
+
+  it('saves the order and width of fields', async () => {
+    const { id, name } = await newTable();
+    const price = await addField(id, { name: 'Price', type: 'NUMBER' });
+    const path = `/api/tables/${id}/field-order`;
+    await owner
+      .put(path)
+      .send({ fieldIds: [price.id, name.id] })
+      .expect(204);
+    await owner.patch(`/api/fields/${price.id}`).send({ width: 320 }).expect(200);
+    const table = await owner.get(`/api/tables/${id}`).expect(200);
+    expect(table.body.fields.map((field: Field) => [field.id, field.width])).toEqual([
+      [price.id, 320],
+      [name.id, 200],
+    ]);
+
+    for (const fieldIds of [[price.id], [price.id, price.id], [price.id, 'fld_zzzzzzzzzzzzzzzz']]) {
+      await owner.put(path).send({ fieldIds }).expect(409);
+    }
+    await stranger
+      .put(path)
+      .send({ fieldIds: [name.id, price.id] })
+      .expect(404);
+    await owner.patch(`/api/fields/${price.id}`).send({ width: 5 }).expect(400);
   });
 
   it('pages through records in the order they were added', async () => {
