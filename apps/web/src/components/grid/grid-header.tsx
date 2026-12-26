@@ -4,6 +4,7 @@ import { useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 
 import { ItemMenu } from '@/components/item-menu';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { FieldIcon } from './field-icon';
 import { FieldDialog } from './field-dialog';
 import { GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
 import type { useFields } from './use-fields';
@@ -90,9 +91,10 @@ export function GridHeader({ fields, actions, sort, onSort, onResizePreview }: G
               )}
             />
           )}
+          <FieldIcon type={field.type} />
           <span
             draggable
-            className="min-w-0 flex-1 cursor-grab truncate py-2"
+            className="ml-2 min-w-0 flex-1 cursor-grab truncate py-2"
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'move';
               // Firefox only starts a drag that carries data.

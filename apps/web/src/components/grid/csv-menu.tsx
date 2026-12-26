@@ -49,7 +49,7 @@ export function CsvMenu({ table, view, editor, reloadTable, onNotice }: CsvMenuP
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="outline" size="sm" disabled={exporting} />}>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" disabled={exporting} />}>
           CSV
           <ChevronDown />
         </DropdownMenuTrigger>

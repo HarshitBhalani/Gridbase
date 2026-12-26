@@ -10,7 +10,6 @@ test('an API key can be created, used, watched and revoked', async ({
 }) => {
   const table = await openTable(page, [], [{ Name: 'Website' }]);
   const { id, baseId } = await table();
-  await page.getByRole('link', { name: 'Back to base' }).click();
   await page.getByRole('link', { name: 'API', exact: true }).click();
   await expect(page.getByText('No keys yet')).toBeVisible();
 

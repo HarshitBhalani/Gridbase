@@ -1,6 +1,7 @@
 import { formatCell, type Field, type TableRecord } from '@gridbase/shared';
 import { Check } from 'lucide-react';
 import { memo } from 'react';
+import { tintAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
 
 export const ROW_HEIGHT = 36;
@@ -86,7 +87,14 @@ function CellContent({ field, record }: { field: Field; record: TableRecord }) {
   }
   const text = formatCell(field, value);
   if (field.type === 'SELECT') {
-    return text && <span className="truncate rounded-md bg-secondary px-2 py-0.5">{text}</span>;
+    const choice = field.choices.findIndex(({ id }) => id === value);
+    return (
+      text && (
+        <span className={cn('truncate rounded-full px-2.5 py-0.5 text-[0.8rem]', tintAt(choice))}>
+          {text}
+        </span>
+      )
+    );
   }
   return <span className="truncate">{text}</span>;
 }

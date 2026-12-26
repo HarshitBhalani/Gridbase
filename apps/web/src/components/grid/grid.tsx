@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { QueryState } from '@/components/query-state';
 import { Button } from '@/components/ui/button';
-import { api, type RecordValues } from '@/lib/api';
+import { type RecordValues } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { CsvMenu } from './csv-menu';
 import { ADD_FIELD_WIDTH, GridHeader } from './grid-header';
@@ -479,14 +479,14 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-1.5 px-4 py-2">
         <Button size="sm" onClick={addRecord}>
           <Plus />
           New record
         </Button>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
           aria-label="Undo"
           title="Undo (Ctrl+Z)"
@@ -496,7 +496,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
           <Undo2 />
         </Button>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
           aria-label="Redo"
           title="Redo (Ctrl+Shift+Z)"
@@ -505,7 +505,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
         >
           <Redo2 />
         </Button>
-        <Button variant="outline" size="sm" disabled={selectedRows === 0} onClick={deleteRecords}>
+        <Button variant="ghost" size="sm" disabled={selectedRows === 0} onClick={deleteRecords}>
           <Trash2 />
           {selectedRows > 1 ? `Delete ${selectedRows} records` : 'Delete record'}
         </Button>
@@ -545,7 +545,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
         aria-rowcount={total + 1}
         aria-colcount={fields.length + 1}
         aria-multiselectable
-        className="relative min-h-0 flex-1 overflow-auto rounded-t-lg border select-none"
+        className="relative min-h-0 flex-1 overflow-auto border-t select-none"
         onKeyDown={onKeyDown}
         onMouseDown={onMouseDown}
         onMouseOver={(event) => {

@@ -26,7 +26,7 @@ export function Activity({ activity, keys, onRefresh }: ActivityProps) {
         today (UTC). Requests are listed for 7 days, up to the last 100.
       </p>
       {requests.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-xl border">
           <table className="w-full text-left text-sm whitespace-nowrap">
             <thead className="border-b bg-muted">
               <tr>

@@ -31,10 +31,14 @@ interface KeyListProps {
 
 export function KeyList({ keys, now, onRevoke }: KeyListProps) {
   if (keys.length === 0) {
-    return <p className="py-4 text-muted-foreground">No keys yet. Create one to use the API.</p>;
+    return (
+      <p className="rounded-xl border border-dashed px-6 py-10 text-center text-muted-foreground">
+        No keys yet. Create one to use the API.
+      </p>
+    );
   }
   return (
-    <ul className="divide-y rounded-lg border">
+    <ul className="divide-y rounded-xl border">
       {keys.map((key) => (
         <li key={key.id} className="flex items-center gap-4 px-4 py-3">
           <div className={cn('min-w-0 flex-1', key.revokedAt && 'text-muted-foreground')}>

@@ -1,22 +1,70 @@
 'use client';
 
+import type { FieldType } from '@gridbase/shared';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
+import { FieldIcon } from '@/components/grid/field-icon';
+import { tintAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
 
 const STATUSES = ['Planned', 'Active', 'Done'];
 
 const SAMPLE = [
-  { id: 'rec_4k9x0c7m', Name: 'Bakery website', Status: 'Active', Price: 1250, Paid: false },
-  { id: 'rec_8q2w5t1n', Name: 'Clinic bookings', Status: 'Done', Price: 3400, Paid: true },
-  { id: 'rec_2h7v3z6p', Name: 'Inventory app', Status: 'Planned', Price: 5200, Paid: false },
-  { id: 'rec_6d1r9b4y', Name: 'Delivery tracker', Status: 'Active', Price: 2750, Paid: true },
-  { id: 'rec_0s5f8j3g', Name: 'School portal', Status: 'Planned', Price: 4100, Paid: false },
+  {
+    id: 'rec_4k9x0c7m',
+    Name: 'Bakery website',
+    Status: 'Active',
+    Due: '2026-11-02',
+    Price: 1250,
+    Paid: false,
+  },
+  {
+    id: 'rec_8q2w5t1n',
+    Name: 'Clinic bookings',
+    Status: 'Done',
+    Due: '2026-09-18',
+    Price: 3400,
+    Paid: true,
+  },
+  {
+    id: 'rec_2h7v3z6p',
+    Name: 'Inventory app',
+    Status: 'Planned',
+    Due: '2027-02-01',
+    Price: 5200,
+    Paid: false,
+  },
+  {
+    id: 'rec_6d1r9b4y',
+    Name: 'Delivery tracker',
+    Status: 'Active',
+    Due: '2026-12-11',
+    Price: 2750,
+    Paid: true,
+  },
+  {
+    id: 'rec_0s5f8j3g',
+    Name: 'School portal',
+    Status: 'Planned',
+    Due: '2027-03-20',
+    Price: 4100,
+    Paid: false,
+  },
 ];
 
 type Row = Omit<(typeof SAMPLE)[number], 'Price'> & { Price: number | null };
-type FieldName = 'Name' | 'Status' | 'Price' | 'Paid';
-const FIELDS: FieldName[] = ['Name', 'Status', 'Price', 'Paid'];
+const FIELDS = {
+  Name: 'TEXT',
+  Status: 'SELECT',
+  Due: 'DATE',
+  Price: 'NUMBER',
+  Paid: 'CHECKBOX',
+} as const;
+type FieldName = keyof typeof FIELDS;
+const FIELD_ENTRIES = Object.entries(FIELDS) as [FieldName, FieldType][];
+
+const windowStyle =
+  'min-w-0 overflow-hidden rounded-xl border bg-background shadow-xl shadow-black/5';
 
 const cellInput =
   'h-full w-full bg-transparent px-3 text-base outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-blue-600 sm:text-sm';
@@ -31,36 +79,35 @@ export function LiveDemo() {
     setRows((all) => all.map((old, index) => (index === row ? { ...old, ...change } : old)));
 
   return (
-    <div className="grid overflow-hidden rounded-xl border bg-background text-foreground shadow-2xl shadow-blue-950/40 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-      <div className="min-w-0 border-b lg:border-r lg:border-b-0">
-        <div className="flex h-12 items-center justify-between gap-3 border-b px-4 text-sm">
-          <span className="font-medium">Projects</span>
-          <span className="text-muted-foreground">Sample data. Change any cell.</span>
+    <div className="grid gap-4 text-left lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+      <div className={windowStyle}>
+        <div className="flex h-11 items-end justify-between gap-3 border-b bg-muted px-3 text-sm">
+          <span className="-mb-px flex h-9 items-center rounded-t-lg border border-b-0 bg-background px-3.5 font-medium">
+            Projects
+          </span>
+          <span className="pb-2.5 text-muted-foreground">Sample data. Change any cell.</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-120 table-fixed border-collapse text-sm">
+          <table className="w-full min-w-168 table-fixed border-collapse text-sm">
             <colgroup>
               <col className="w-10" />
               <col />
               <col className="w-30" />
+              <col className="w-36" />
               <col className="w-24" />
-              <col className="w-16" />
+              <col className="w-20" />
             </colgroup>
             <thead>
               <tr className="h-10 border-b bg-muted text-left">
                 <th scope="col" className="border-r">
                   <span className="sr-only">Row number</span>
                 </th>
-                {FIELDS.map((field) => (
-                  <th
-                    key={field}
-                    scope="col"
-                    className={cn(
-                      'border-r px-3 font-medium last:border-r-0',
-                      field === 'Price' && 'text-right',
-                    )}
-                  >
-                    {field}
+                {FIELD_ENTRIES.map(([field, type]) => (
+                  <th key={field} scope="col" className="border-r px-3 font-medium last:border-r-0">
+                    <span className="flex items-center gap-2">
+                      <FieldIcon type={type} />
+                      {field}
+                    </span>
                   </th>
                 ))}
               </tr>
@@ -91,10 +138,13 @@ export function LiveDemo() {
                         onChange={(event) => edit(index, { Name: event.target.value })}
                       />
                     </td>
-                    <td>
+                    <td className="px-2!">
                       <select
                         aria-label={label('Status')}
-                        className={cn(cellInput, 'cursor-pointer px-2 *:bg-background')}
+                        className={cn(
+                          'cursor-pointer appearance-none rounded-full px-2.5 py-0.5 text-base outline-none *:bg-background *:text-foreground focus-visible:ring-2 focus-visible:ring-blue-600 sm:text-[0.8rem]',
+                          tintAt(STATUSES.indexOf(row.Status)),
+                        )}
                         value={row.Status}
                         onFocus={focus('Status')}
                         onChange={(event) => edit(index, { Status: event.target.value })}
@@ -103,6 +153,16 @@ export function LiveDemo() {
                           <option key={status}>{status}</option>
                         ))}
                       </select>
+                    </td>
+                    <td>
+                      <input
+                        aria-label={label('Due')}
+                        type="date"
+                        className={cn(cellInput, 'pr-2')}
+                        value={row.Due}
+                        onFocus={focus('Due')}
+                        onChange={(event) => edit(index, { Due: event.target.value })}
+                      />
                     </td>
                     <td>
                       <input
@@ -153,21 +213,21 @@ export function LiveDemo() {
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 font-mono text-[0.8rem]">
+      <div className={windowStyle}>
+        <div className="flex h-11 items-center gap-2 border-b px-4 font-mono text-[0.8rem]">
           <span className="font-semibold text-blue-700 dark:text-blue-400">GET</span>
           <span className="truncate">…/records/{record.id}</span>
         </div>
         <pre
           data-testid="demo-answer"
-          className="grow overflow-x-auto py-4 font-mono text-[0.8rem] leading-6"
+          className="overflow-x-auto py-3.5 font-mono text-[0.8rem] leading-6"
         >
           <Line>{'{'}</Line>
           <Line>{`  "id": "${record.id}",`}</Line>
           <Line>{'  "values": {'}</Line>
-          {FIELDS.map((field, index) => (
+          {FIELD_ENTRIES.map(([field], index) => (
             <Line key={field} marked={field === active.field}>
-              {`    "${field}": ${JSON.stringify(record[field])}${index < FIELDS.length - 1 ? ',' : ''}`}
+              {`    "${field}": ${JSON.stringify(record[field] === '' ? null : record[field])}${index < FIELD_ENTRIES.length - 1 ? ',' : ''}`}
             </Line>
           ))}
           <Line>{'  }'}</Line>

@@ -70,23 +70,38 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex w-full max-w-sm flex-col gap-5">
+    <form onSubmit={onSubmit} className="flex flex-col gap-5">
       <h1 className="text-2xl font-semibold tracking-tight">
         {isSignup ? 'Create your account' : 'Log in to Gridbase'}
       </h1>
       {isSignup && (
         <div className="flex flex-col gap-2">
           <Label htmlFor="name">Name</Label>
-          <Input id="name" name="name" autoComplete="name" required maxLength={100} />
+          <Input
+            className="h-10"
+            id="name"
+            name="name"
+            autoComplete="name"
+            required
+            maxLength={100}
+          />
         </div>
       )}
       <div className="flex flex-col gap-2">
         <Label htmlFor="email">Email</Label>
-        <Input id="email" name="email" type="email" autoComplete="email" required />
+        <Input
+          className="h-10"
+          id="email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+        />
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="password">Password</Label>
         <Input
+          className="h-10"
           id="password"
           name="password"
           type="password"
@@ -107,7 +122,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
           {error}
         </p>
       )}
-      <Button type="submit" size="lg" disabled={pending}>
+      <Button type="submit" size="lg" className="h-10" disabled={pending}>
         {isSignup ? 'Create account' : 'Log in'}
       </Button>
       <p className="text-sm text-muted-foreground">

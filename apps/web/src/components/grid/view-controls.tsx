@@ -261,7 +261,7 @@ function ControlButton({
   children: string;
 }) {
   return (
-    <PopoverTrigger render={<Button variant={count > 0 ? 'secondary' : 'outline'} size="sm" />}>
+    <PopoverTrigger render={<Button variant={count > 0 ? 'secondary' : 'ghost'} size="sm" />}>
       {icon}
       {children}
       {count > 0 && ` (${count})`}

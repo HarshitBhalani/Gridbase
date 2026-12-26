@@ -63,7 +63,7 @@ export function ViewTabs({ table, active, draft, onReset }: ViewTabsProps) {
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
       <nav aria-label="Views" className="flex flex-wrap items-center gap-1">
         {tab(undefined, 'All records')}
         {table.views.map((item) => (
