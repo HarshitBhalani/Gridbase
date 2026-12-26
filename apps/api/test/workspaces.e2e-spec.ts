@@ -1,0 +1,121 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { PrismaService } from '../src/database/prisma.service.js';
+import { signedInClient, startApp, type TestClient } from './support/app.js';
+
+async function createAll(client: TestClient) {
+  const workspace = await client.post('/api/workspaces').send({ name: 'Agency' }).expect(201);
+  const base = await client
+    .post(`/api/workspaces/${workspace.body.id}/bases`)
+    .send({ name: 'CRM' })
+    .expect(201);
+  const table = await client
+    .post(`/api/bases/${base.body.id}/tables`)
+    .send({ name: 'Clients' })
+    .expect(201);
+  return {
+    workspaceId: workspace.body.id as string,
+    baseId: base.body.id as string,
+    tableId: table.body.id as string,
+  };
+}
+
+describe('workspaces, bases and tables', () => {
+  let app: NestExpressApplication;
+  let owner: TestClient;
+  let stranger: TestClient;
+
+  beforeAll(async () => {
+    app = await startApp();
+    [owner, stranger] = await Promise.all([signedInClient(app), signedInClient(app)]);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('creates and lists a workspace, base and table', async () => {
+    const { workspaceId, baseId, tableId } = await createAll(owner);
+
+    const list = await owner.get('/api/workspaces').expect(200);
+    expect(list.body).toContainEqual({ id: workspaceId, name: 'Agency', role: 'OWNER' });
+    await owner.get(`/api/workspaces/${workspaceId}`).expect(200, {
+      id: workspaceId,
+      name: 'Agency',
+      bases: [{ id: baseId, name: 'CRM' }],
+      role: 'OWNER',
+    });
+    const base = await owner.get(`/api/bases/${baseId}`).expect(200);
+    expect(base.body).toEqual({
+      id: baseId,
+      name: 'CRM',
+      workspaceId,
+      tables: [{ id: tableId, name: 'Clients' }],
+    });
+  });
+
+  it('renames and deletes', async () => {
+    const { workspaceId, baseId, tableId } = await createAll(owner);
+    for (const path of [`workspaces/${workspaceId}`, `bases/${baseId}`, `tables/${tableId}`]) {
+      const renamed = await owner.patch(`/api/${path}`).send({ name: '  New name ' }).expect(200);
+      expect(renamed.body.name).toBe('New name');
+    }
+    await owner.delete(`/api/tables/${tableId}`).expect(204);
+    const base = await owner.get(`/api/bases/${baseId}`).expect(200);
+    expect(base.body.tables).toEqual([]);
+    await owner.delete(`/api/bases/${baseId}`).expect(204);
+    await owner.delete(`/api/workspaces/${workspaceId}`).expect(204);
+    await owner.get(`/api/workspaces/${workspaceId}`).expect(404);
+  });
+
+  it('hides everything from other users', async () => {
+    const { workspaceId, baseId, tableId } = await createAll(owner);
+    const name = { name: 'Hacked' };
+
+    expect((await stranger.get('/api/workspaces').expect(200)).body).toEqual([]);
+    await stranger.get(`/api/workspaces/${workspaceId}`).expect(404);
+    await stranger.patch(`/api/workspaces/${workspaceId}`).send(name).expect(404);
+    await stranger.delete(`/api/workspaces/${workspaceId}`).expect(404);
+    await stranger.post(`/api/workspaces/${workspaceId}/bases`).send(name).expect(404);
+    await stranger.get(`/api/bases/${baseId}`).expect(404);
+    await stranger.patch(`/api/bases/${baseId}`).send(name).expect(404);
+    await stranger.delete(`/api/bases/${baseId}`).expect(404);
+    await stranger.post(`/api/bases/${baseId}/tables`).send(name).expect(404);
+    await stranger.patch(`/api/tables/${tableId}`).send(name).expect(404);
+    await stranger.delete(`/api/tables/${tableId}`).expect(404);
+
+    const base = await owner.get(`/api/bases/${baseId}`).expect(200);
+    expect(base.body).toMatchObject({ name: 'CRM', tables: [{ id: tableId, name: 'Clients' }] });
+  });
+
+  it('lets members work in a workspace but not rename or delete it', async () => {
+    const { workspaceId } = await createAll(owner);
+    const member = await signedInClient(app);
+    const prisma = app.get(PrismaService);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: member.email } });
+    await prisma.workspaceMember.create({
+      data: { workspaceId, userId: user.id, role: 'MEMBER' },
+    });
+
+    await member.get(`/api/workspaces/${workspaceId}`).expect(200);
+    await member.post(`/api/workspaces/${workspaceId}/bases`).send({ name: 'Mine' }).expect(201);
+    await member.patch(`/api/workspaces/${workspaceId}`).send({ name: 'Mine' }).expect(403);
+    await member.delete(`/api/workspaces/${workspaceId}`).expect(403);
+  });
+
+  it.each([
+    ['empty', { name: '   ' }],
+    ['too long', { name: 'x'.repeat(101) }],
+    ['missing', {}],
+    ['wrong type', { name: 5 }],
+    ['unknown fields', { name: 'ok', id: 'wsp_mine' }],
+  ])('rejects an invalid name: %s', async (_, body) => {
+    await owner.post('/api/workspaces').send(body).expect(400);
+  });
+
+  it('rejects bodies over 1 MB', async () => {
+    await owner
+      .post('/api/workspaces')
+      .send({ name: 'x'.repeat(1_100_000) })
+      .expect(413);
+  });
+});

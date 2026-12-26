@@ -8,6 +8,18 @@ const envSchema = z.object({
   // Hosts such as Render provide PORT; API_PORT is the local name.
   PORT: z.coerce.number().int().min(1).max(65535).optional(),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  /** Address people open in the browser. */
+  WEB_URL: z.url({ protocol: /^https?$/ }),
+  BETTER_AUTH_SECRET: z.string().min(32),
+  TRUSTED_PROXIES: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
 });
 
 export type Env = z.infer<typeof envSchema> & { port: number };

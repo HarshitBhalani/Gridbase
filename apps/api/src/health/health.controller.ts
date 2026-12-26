@@ -1,7 +1,9 @@
 import { Controller, Get, Inject, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { PG_POOL } from '../database/database.module.js';
+import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
+import { PG_POOL } from '../database/pg-pool.js';
 
+@AllowAnonymous()
 @Controller('health')
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);

@@ -1,0 +1,43 @@
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@gridbase/shared';
+import { betterAuth } from 'better-auth';
+import { prismaAdapter } from 'better-auth/adapters/prisma';
+import type { Env } from '../config/env.js';
+import type { PrismaService } from '../database/prisma.service.js';
+
+const FIVE_PER_MINUTE = { window: 60, max: 5 };
+
+export function createAuth(prisma: PrismaService, env: Env) {
+  return betterAuth({
+    appName: 'Gridbase',
+    // The web app forwards /api here, so auth lives on the web origin.
+    baseURL: env.WEB_URL,
+    basePath: '/api/auth',
+    secret: env.BETTER_AUTH_SECRET,
+    database: prismaAdapter(prisma, { provider: 'postgresql', transaction: true }),
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
+      // With this off, sign-up answers the same way whether or not the email is taken.
+      autoSignIn: false,
+    },
+    rateLimit: {
+      enabled: true,
+      // Survives restarts, so restarting the server does not reset the limits.
+      storage: 'database',
+      window: 60,
+      max: 100,
+      customRules: {
+        '/sign-in/email': FIVE_PER_MINUTE,
+        '/sign-up/email': FIVE_PER_MINUTE,
+      },
+    },
+    advanced: {
+      ipAddress: { trustedProxies: env.TRUSTED_PROXIES },
+      // Better Auth turns these off when NODE_ENV is "test"; keep them on so tests cover them.
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
+    },
+    telemetry: { enabled: false },
+  });
+}

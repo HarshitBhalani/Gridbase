@@ -10,14 +10,16 @@
     "setup": "node scripts/setup.mjs",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
-    "dev": "pnpm run setup && pnpm run db:up && turbo dev",
+    "dev": "pnpm run setup && pnpm run db:up && pnpm run db:migrate && turbo dev",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "test": "turbo test",
     "test:e2e": "turbo test:e2e",
+    "test:browser": "turbo build && pnpm --filter @gridbase/web test:browser",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "db:migrate": "pnpm --filter @gridbase/api db:migrate"
   },
   "devDependencies": {
     "prettier": "^3.10.3",

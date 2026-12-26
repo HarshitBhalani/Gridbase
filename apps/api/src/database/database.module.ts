@@ -2,12 +2,13 @@ import { Global, Inject, Logger, Module, type OnApplicationShutdown } from '@nes
 import { Pool } from 'pg';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
-
-export const PG_POOL = Symbol('PG_POOL');
+import { PG_POOL } from './pg-pool.js';
+import { PrismaService } from './prisma.service.js';
 
 @Global()
 @Module({
   providers: [
+    PrismaService,
     {
       provide: PG_POOL,
       inject: [ENV],
@@ -24,7 +25,7 @@ export const PG_POOL = Symbol('PG_POOL');
       },
     },
   ],
-  exports: [PG_POOL],
+  exports: [PG_POOL, PrismaService],
 })
 export class DatabaseModule implements OnApplicationShutdown {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
