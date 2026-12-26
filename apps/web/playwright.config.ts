@@ -13,11 +13,10 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: './test-results',
   forbidOnly: Boolean(process.env.CI),
-  reporter: 'list',
+  // On GitHub, failures are also listed next to the commit.
+  reporter: process.env.CI ? [['github'], ['list']] : 'list',
   fullyParallel: true,
   workers: 3,
-  // On GitHub, failures are then listed next to the commit.
-  reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: 'http://localhost:3000',
     // The installed Chrome, so no browser has to be downloaded.
