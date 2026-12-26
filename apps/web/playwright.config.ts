@@ -28,7 +28,12 @@ export default defineConfig({
       command: 'pnpm db:migrate && pnpm start',
       cwd: join(root, 'apps/api'),
       url: 'http://localhost:4000/api/health',
-      env: { DATABASE_URL: databaseUrl.toString(), NODE_ENV: 'production' },
+      env: {
+        DATABASE_URL: databaseUrl.toString(),
+        NODE_ENV: 'production',
+        // Whatever .env says: the tests need accounts.
+        ALLOW_SIGN_UP: 'true',
+      },
     },
     { command: 'pnpm start', url: 'http://localhost:3000/login' },
   ],

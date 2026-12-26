@@ -3,7 +3,11 @@ import { openTable, ownAddress } from './support';
 
 test.use({ ...ownAddress(), permissions: ['clipboard-read', 'clipboard-write'] });
 
-test('an API key can be created, used, watched and revoked', async ({ page, playwright }) => {
+test('an API key can be created, used, watched and revoked', async ({
+  page,
+  playwright,
+  baseURL,
+}) => {
   const table = await openTable(page, [], [{ Name: 'Website' }]);
   const { id, baseId } = await table();
   await page.getByRole('link', { name: 'Back to base' }).click();
@@ -23,7 +27,7 @@ test('an API key can be created, used, watched and revoked', async ({ page, play
 
   // Another program: no cookies, only the key.
   const program = await playwright.request.newContext({
-    baseURL: 'http://localhost:3000',
+    baseURL,
     extraHTTPHeaders: { Authorization: `Bearer ${key}` },
   });
   const records = `/api/v1/bases/${baseId}/tables/${id}/records`;
