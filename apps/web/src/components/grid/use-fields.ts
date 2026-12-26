@@ -1,4 +1,4 @@
-import type { Field, TableDetail } from '@gridbase/shared';
+import type { Field, TableWithViews } from '@gridbase/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { FieldFormValue } from './field-dialog';
@@ -6,7 +6,7 @@ import type { TableEditor } from './table-editor';
 
 /** Changes to the columns of a table. Order and width show at once. */
 export function useFields(
-  table: TableDetail,
+  table: TableWithViews,
   editor: TableEditor,
   onError: (message: string) => void,
 ) {
@@ -17,7 +17,7 @@ export function useFields(
 
   async function change(fields: Field[], save: () => Promise<unknown>) {
     await queryClient.cancelQueries({ queryKey });
-    queryClient.setQueryData<TableDetail>(queryKey, (data) => data && { ...data, fields });
+    queryClient.setQueryData<TableWithViews>(queryKey, (data) => data && { ...data, fields });
     try {
       await save();
     } catch (error) {
@@ -27,6 +27,7 @@ export function useFields(
   }
 
   return {
+    reload,
     create: async ({ choices, ...field }: FieldFormValue) => {
       await api.createField(table.id, {
         ...field,

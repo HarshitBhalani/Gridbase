@@ -8,14 +8,17 @@ import {
   type CreateApiKeyInput,
   type CreatedApiKey,
   type CreateFieldInput,
+  type CreateViewInput,
   type Field,
   type QueryRecordsInput,
   type RecordPage,
   type RecordView,
-  type TableDetail,
+  type SavedView,
   type TableRecord,
   type TableSummary,
+  type TableWithViews,
   type UpdateFieldInput,
+  type UpdateViewInput,
   type WorkspaceDetail,
   type WorkspaceSummary,
 } from '@gridbase/shared';
@@ -63,11 +66,15 @@ export const api = {
     request<ApiActivity>('GET', `${at('bases', baseId)}/api-activity`),
   createTable: (baseId: string, name: string) =>
     request<TableSummary>('POST', `${at('bases', baseId)}/tables`, { name }),
-  getTable: (id: string) => request<TableDetail>('GET', at('tables', id)),
+  getTable: (id: string) => request<TableWithViews>('GET', at('tables', id)),
   createField: (tableId: string, field: CreateFieldInput) =>
     request<Field>('POST', `${at('tables', tableId)}/fields`, field),
   updateField: (id: string, changes: UpdateFieldInput) =>
     request<Field>('PATCH', at('fields', id), changes),
+  createView: (tableId: string, view: CreateViewInput) =>
+    request<SavedView>('POST', `${at('tables', tableId)}/views`, view),
+  updateView: (id: string, changes: UpdateViewInput) =>
+    request<SavedView>('PATCH', at('views', id), changes),
   /** The first page is small, to show something quickly. */
   queryRecords: (tableId: string, view: RecordView, cursor: string | null) =>
     request<RecordPage>('POST', `${at('tables', tableId)}/records/query`, {
@@ -87,6 +94,6 @@ export const api = {
     request<void>('POST', `${at('tables', tableId)}/records/restore`, { ids }),
   rename: (kind: 'workspaces' | 'bases' | 'tables', id: string, name: string) =>
     request<unknown>('PATCH', at(kind, id), { name }),
-  remove: (kind: 'workspaces' | 'bases' | 'tables' | 'fields', id: string) =>
+  remove: (kind: 'workspaces' | 'bases' | 'tables' | 'fields' | 'views', id: string) =>
     request<void>('DELETE', at(kind, id)),
 };

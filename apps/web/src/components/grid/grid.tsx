@@ -4,11 +4,11 @@ import {
   formatCell,
   MAX_TEXT_LENGTH,
   parseCell,
-  parseTsv,
-  toTsv,
+  parseDelimited,
+  toDelimited,
   type CellValue,
   type Field,
-  type TableDetail,
+  type TableWithViews,
 } from '@gridbase/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -27,14 +27,16 @@ import { QueryState } from '@/components/query-state';
 import { Button } from '@/components/ui/button';
 import { api, type RecordValues } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { CsvMenu } from './csv-menu';
 import { ADD_FIELD_WIDTH, GridHeader } from './grid-header';
 import { GridRow, GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
 import { PickerEditor } from './picker-editor';
 import { clamp, moveBy, single, toRange, type Position, type Selection } from './selection';
 import { recordsQuery, TableEditor, type Change, type RecordPages } from './table-editor';
 import { useFields } from './use-fields';
-import { EMPTY_DRAFT, toView, useSettled, type ViewDraft } from './view';
+import { toDraft, toView, useSettled, type ViewDraft } from './view';
 import { ViewControls } from './view-controls';
+import { ViewTabs } from './view-tabs';
 
 const MAX_PASTE_ROWS = 5_000;
 /** Load the next page when this many rows are left below. */
@@ -50,8 +52,14 @@ const expected = {
   SELECT: 'one of the choices',
 };
 
-export function Grid({ table }: { table: TableDetail }) {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+export function Grid({ table, viewId }: { table: TableWithViews; viewId: string | undefined }) {
+  const saved = table.views.find(({ id }) => id === viewId);
+  const [draft, setDraft] = useState(() => toDraft(saved?.view));
+  const [opened, setOpened] = useState(saved?.id);
+  if (opened !== saved?.id) {
+    setOpened(saved?.id);
+    setDraft(toDraft(saved?.view));
+  }
   const [editing, setEditing] = useState<Editing>();
   const wanted = useSettled(JSON.stringify(toView(draft, table.fields)), TYPING_PAUSE);
   const [shown, setShown] = useState(wanted);
@@ -61,18 +69,21 @@ export function Grid({ table }: { table: TableDetail }) {
   if (wanted !== shown && next.data && !editing) setShown(wanted);
 
   return (
-    <QueryState query={query}>
-      {() => (
-        <LoadedGrid
-          table={table}
-          query={query}
-          next={next}
-          view={{ draft, setDraft, wanted, shown }}
-          editing={editing}
-          setEditing={setEditing}
-        />
-      )}
-    </QueryState>
+    <>
+      <ViewTabs table={table} active={saved} draft={draft} onReset={setDraft} />
+      <QueryState query={query}>
+        {() => (
+          <LoadedGrid
+            table={table}
+            query={query}
+            next={next}
+            view={{ draft, setDraft, wanted, shown }}
+            editing={editing}
+            setEditing={setEditing}
+          />
+        )}
+      </QueryState>
+    </>
   );
 }
 
@@ -83,7 +94,7 @@ interface Editing {
 }
 
 interface LoadedGridProps {
-  table: TableDetail;
+  table: TableWithViews;
   query: {
     data?: RecordPages;
     hasNextPage: boolean;
@@ -343,7 +354,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
           .slice(range.left, range.right + 1)
           .map((column) => formatCell(column, item.values[column.id] ?? null)),
       );
-    event.clipboardData.setData('text/plain', toTsv(rows));
+    event.clipboardData.setData('text/plain', toDelimited(rows, '\t'));
     if (event.type === 'cut') clearCells();
   }
 
@@ -351,7 +362,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
     if (editing || fields.length === 0) return;
     event.preventDefault();
     const text = event.clipboardData.getData('text/plain');
-    if (text) void paste(parseTsv(text));
+    if (text) void paste(parseDelimited(text, '\t'));
   }
 
   async function paste(rows: string[][]) {
@@ -504,6 +515,13 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
           onChange={view.setDraft}
           searchRef={searchRef}
         />
+        <CsvMenu
+          table={table}
+          view={shown}
+          editor={editor}
+          reloadTable={fieldActions.reload}
+          onNotice={setNotice}
+        />
         {status.error || (switching && next.error) ? (
           <p role="alert" className="text-sm text-destructive">
             {status.error
@@ -610,7 +628,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
         {records.length === 0 && (
           <p className="sticky left-0 p-6 text-sm text-muted-foreground">
             {shown === '{}'
-              ? 'No records yet. Add the first one, or paste rows from a spreadsheet.'
+              ? 'No records yet. Add the first one, paste rows from a spreadsheet, or import a CSV file.'
               : 'No records match the search and filter.'}
           </p>
         )}

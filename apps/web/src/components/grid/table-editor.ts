@@ -38,6 +38,12 @@ interface Step {
   deleted: string[];
 }
 
+interface NewRecords {
+  records: RecordValues[];
+  onCreated?: (count: number) => void;
+}
+const NOTHING_NEW: NewRecords = { records: [] };
+
 export interface EditorState {
   canUndo: boolean;
   canRedo: boolean;
@@ -46,6 +52,8 @@ export interface EditorState {
 }
 
 const MAX_STEPS = 100;
+/** The server takes up to 1 MB, including what is around the records. */
+const MAX_BATCH_BYTES = 900_000;
 
 /**
  * Makes every change to the records of one table. Changes show at once, are saved one after
@@ -99,12 +107,15 @@ export class TableEditor {
   apply(
     { changes = [], deleted = [] }: Partial<Omit<Step, 'created'>>,
     newRecords: RecordValues[] = [],
+    /** Called with the number of new records saved so far. */
+    onCreated?: (count: number) => void,
   ): Promise<void> {
     if (changes.length + deleted.length + newRecords.length === 0) return Promise.resolve();
     const step: Step = { changes, deleted, created: [] };
     this.undoSteps = [...this.undoSteps, step].slice(-MAX_STEPS);
     this.redoSteps = [];
-    return this.enqueue(step, 'after', newRecords, (saved) => {
+    const create = { records: newRecords, onCreated };
+    return this.enqueue(step, 'after', create, (saved) => {
       // Only what was saved can be undone.
       Object.assign(step, saved);
       if (step.changes.length + step.created.length + step.deleted.length === 0) {
@@ -117,7 +128,7 @@ export class TableEditor {
     const step = this.undoSteps.pop();
     if (!step) return Promise.resolve();
     this.redoSteps.push(step);
-    return this.enqueue(step, 'before', [], () => {
+    return this.enqueue(step, 'before', NOTHING_NEW, () => {
       this.redoSteps = this.redoSteps.filter((other) => other !== step);
       this.undoSteps.push(step);
     });
@@ -127,10 +138,15 @@ export class TableEditor {
     const step = this.redoSteps.pop();
     if (!step) return Promise.resolve();
     this.undoSteps.push(step);
-    return this.enqueue(step, 'after', [], () => {
+    return this.enqueue(step, 'after', NOTHING_NEW, () => {
       this.undoSteps = this.undoSteps.filter((other) => other !== step);
       this.redoSteps.push(step);
     });
+  }
+
+  /** Resolves when everything done so far is saved. */
+  idle(): Promise<void> {
+    return this.queue;
   }
 
   /** For when a field is gone and old steps can no longer be repeated. */
@@ -149,7 +165,7 @@ export class TableEditor {
   private enqueue(
     step: Step,
     side: 'before' | 'after',
-    newRecords: RecordValues[],
+    create: NewRecords,
     onFailure: (saved: Step) => void,
   ): Promise<void> {
     this.stopLoading();
@@ -166,10 +182,11 @@ export class TableEditor {
 
     const saved: Step = { changes: [], created: [], deleted: [] };
     this.queue = this.queue
-      .then(() => this.save(step, side, newRecords, saved))
+      .then(() => this.save(step, side, create, saved))
       .catch((error: unknown) => {
         this.error = error instanceof Error ? error.message : 'Something went wrong. Try again.';
-        const lost = step.changes.filter((change) => !saved.changes.includes(change));
+        const kept = new Set(saved.changes);
+        const lost = step.changes.filter((change) => !kept.has(change));
         this.setCells(lost, side === 'after' ? 'before' : 'after');
         this.reloadWhenIdle = true;
         onFailure(saved);
@@ -182,12 +199,7 @@ export class TableEditor {
     return this.queue;
   }
 
-  private async save(
-    step: Step,
-    side: 'before' | 'after',
-    newRecords: RecordValues[],
-    saved: Step,
-  ) {
+  private async save(step: Step, side: 'before' | 'after', create: NewRecords, saved: Step) {
     const { tableId } = this;
     const [remove, restore] =
       side === 'after' ? [step.deleted, step.created] : [step.created, step.deleted];
@@ -200,13 +212,13 @@ export class TableEditor {
     this.removeRows(remove);
 
     const byRecord = [...Map.groupBy(step.changes, (change) => change.id)];
-    for (const group of chunks(byRecord, MAX_RECORDS_PER_WRITE)) {
+    for (const group of batches(byRecord)) {
       const records = group.map(([id, changes]) => ({
         id,
         values: Object.fromEntries(changes.map((change) => [change.fieldId, change[side]])),
       }));
       await api.updateRecords(tableId, records);
-      saved.changes.push(...group.flatMap(([, changes]) => changes));
+      saved.changes = saved.changes.concat(...group.map(([, changes]) => changes));
     }
 
     for (const ids of chunks(restore, MAX_IDS_PER_REQUEST)) {
@@ -215,7 +227,7 @@ export class TableEditor {
       this.reloadWhenIdle = true;
     }
 
-    for (const values of chunks(newRecords, MAX_RECORDS_PER_WRITE)) {
+    for (const values of batches(create.records)) {
       const created = await api.createRecords(
         tableId,
         values.map((item) => ({ values: item })),
@@ -223,6 +235,7 @@ export class TableEditor {
       saved.created.push(...created.map(({ id }) => id));
       step.created = saved.created;
       this.appendRows(created);
+      create.onCreated?.(saved.created.length);
     }
   }
 
@@ -309,4 +322,21 @@ function chunks<T>(items: T[], size: number): T[][] {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
     items.slice(index * size, (index + 1) * size),
   );
+}
+
+/** Groups records so that each request stays within the limits for its count and its size. */
+function batches<T>(items: T[]): T[][] {
+  const encoder = new TextEncoder();
+  const result: T[][] = [];
+  let bytes = Infinity;
+  for (const item of items) {
+    const size = encoder.encode(JSON.stringify(item)).length + 20;
+    if (bytes + size > MAX_BATCH_BYTES || result.at(-1)!.length >= MAX_RECORDS_PER_WRITE) {
+      result.push([]);
+      bytes = 0;
+    }
+    result.at(-1)!.push(item);
+    bytes += size;
+  }
+  return result;
 }

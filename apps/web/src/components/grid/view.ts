@@ -27,8 +27,6 @@ export interface ViewDraft {
   sort: Sort[];
 }
 
-export const EMPTY_DRAFT: ViewDraft = { search: '', match: 'all', conditions: [], sort: [] };
-
 export function newCondition(field: Field): DraftCondition {
   return {
     fieldId: field.id,
@@ -48,7 +46,8 @@ export function toView(draft: ViewDraft, fields: Field[]): RecordView {
   const known = new Map(fields.map((field) => [field.id, field]));
   const conditions = draft.conditions.flatMap(({ fieldId, operator, text }): FilterCondition[] => {
     const field = known.get(fieldId);
-    if (!field) return [];
+    const operators: readonly FilterOperator[] = field ? FILTER_OPERATORS[field.type] : [];
+    if (!field || !operators.includes(operator)) return [];
     if (!needsValue(operator)) return [{ fieldId, operator }];
     const value = conditionValue(field, text);
     return value === undefined || value === null ? [] : [{ fieldId, operator, value }];
@@ -58,6 +57,19 @@ export function toView(draft: ViewDraft, fields: Field[]): RecordView {
     search: draft.search.trim() || undefined,
     filter: conditions.length > 0 ? { match: draft.match, conditions } : undefined,
     sort: sort.length > 0 ? sort : undefined,
+  };
+}
+
+export function toDraft({ search, filter, sort }: RecordView = {}): ViewDraft {
+  return {
+    search: search ?? '',
+    match: filter?.match ?? 'all',
+    conditions: (filter?.conditions ?? []).map(({ fieldId, operator, value }) => ({
+      fieldId,
+      operator,
+      text: String(value ?? ''),
+    })),
+    sort: sort ?? [],
   };
 }
 

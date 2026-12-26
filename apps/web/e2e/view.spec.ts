@@ -134,3 +134,51 @@ test('typing in a cell while new results load does not hit another record', asyn
     ['item 2', '5'],
   ]);
 });
+
+test('views can be saved, opened again, changed and deleted', async ({ page }) => {
+  await openOrders(page);
+  const views = page.getByRole('navigation', { name: 'Views' });
+  await expect(page.getByRole('button', { name: 'Save as new view' })).toBeHidden();
+  await page.getByRole('button', { name: 'Options for Price' }).click();
+  await page.getByRole('menuitem', { name: 'Sort descending' }).click();
+  await search(page).fill('e');
+  await expect(names(page)).toHaveText(['Zebra', 'Apple', 'Item 10', 'item 2']);
+  await page.getByRole('button', { name: 'Save as new view' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('By price');
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await expect(views.getByRole('link', { name: 'By price' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('button', { name: 'Save as new view' })).toBeHidden();
+
+  // The view is part of the address.
+  await reload(page);
+  await expect(names(page)).toHaveText(['Zebra', 'Apple', 'Item 10', 'item 2']);
+  await expect(search(page)).toHaveValue('e');
+
+  await search(page).fill('item');
+  await expect(names(page)).toHaveText(['Item 10', 'item 2']);
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await expect(names(page)).toHaveCount(4);
+  await search(page).fill('item');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeHidden();
+
+  await views.getByRole('link', { name: 'All records' }).click();
+  await expect(names(page)).toHaveText(['Item 10', 'item 2', 'Zebra', 'Apple']);
+  await views.getByRole('link', { name: 'By price' }).click();
+  await expect(names(page)).toHaveText(['Item 10', 'item 2']);
+
+  await views.getByRole('button', { name: 'Options for By price' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Items');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await views.getByRole('button', { name: 'Options for Items' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete view' }).click();
+  await expect(views.getByRole('link')).toHaveText(['All records']);
+  await expect(names(page)).toHaveCount(4);
+  await reload(page);
+  await expect(names(page)).toHaveText(['Item 10', 'item 2', 'Zebra', 'Apple']);
+});

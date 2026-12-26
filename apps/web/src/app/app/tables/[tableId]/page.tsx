@@ -7,8 +7,9 @@ import { Grid } from '@/components/grid/grid';
 import { QueryState } from '@/components/query-state';
 import { api } from '@/lib/api';
 
-export default function TablePage({ params }: PageProps<'/app/tables/[tableId]'>) {
+export default function TablePage({ params, searchParams }: PageProps<'/app/tables/[tableId]'>) {
   const { tableId } = use(params);
+  const { view } = use(searchParams);
   const table = useQuery({ queryKey: ['table', tableId], queryFn: () => api.getTable(tableId) });
 
   return (
@@ -25,7 +26,7 @@ export default function TablePage({ params }: PageProps<'/app/tables/[tableId]'>
               </Link>
               <h1 className="truncate text-2xl font-semibold tracking-tight">{data.name}</h1>
             </div>
-            <Grid key={data.id} table={data} />
+            <Grid key={data.id} table={data} viewId={typeof view === 'string' ? view : undefined} />
           </>
         )}
       </QueryState>
