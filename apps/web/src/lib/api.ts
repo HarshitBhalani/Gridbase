@@ -1,7 +1,6 @@
 import type {
   BaseDetail,
   BaseSummary,
-  CellValue,
   CreateFieldInput,
   Field,
   RecordPage,
@@ -12,6 +11,8 @@ import type {
   WorkspaceDetail,
   WorkspaceSummary,
 } from '@gridbase/shared';
+
+export type RecordValues = TableRecord['values'];
 
 export class ApiError extends Error {
   constructor(
@@ -57,16 +58,16 @@ export const api = {
       'GET',
       `${at('tables', tableId)}/records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
     ),
-  createRecord: async (tableId: string, values: Record<string, CellValue>) => {
-    const body = { records: [{ values }] };
-    return (await request<TableRecord[]>('POST', `${at('tables', tableId)}/records`, body))[0]!;
-  },
-  updateRecord: async (tableId: string, id: string, values: Record<string, CellValue>) => {
-    const body = { records: [{ id, values }] };
-    return (await request<TableRecord[]>('PATCH', `${at('tables', tableId)}/records`, body))[0]!;
-  },
+  reorderFields: (tableId: string, fieldIds: string[]) =>
+    request<void>('PUT', `${at('tables', tableId)}/field-order`, { fieldIds }),
+  createRecords: (tableId: string, records: { values: RecordValues }[]) =>
+    request<TableRecord[]>('POST', `${at('tables', tableId)}/records`, { records }),
+  updateRecords: (tableId: string, records: { id: string; values: RecordValues }[]) =>
+    request<TableRecord[]>('PATCH', `${at('tables', tableId)}/records`, { records }),
   deleteRecords: (tableId: string, ids: string[]) =>
     request<void>('POST', `${at('tables', tableId)}/records/delete`, { ids }),
+  restoreRecords: (tableId: string, ids: string[]) =>
+    request<void>('POST', `${at('tables', tableId)}/records/restore`, { ids }),
   rename: (kind: 'workspaces' | 'bases' | 'tables', id: string, name: string) =>
     request<unknown>('PATCH', at(kind, id), { name }),
   remove: (kind: 'workspaces' | 'bases' | 'tables' | 'fields', id: string) =>

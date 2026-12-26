@@ -29,6 +29,8 @@ interface ItemMenuProps {
   /** Either a plain rename, or a dialog of its own for things with more to edit. */
   onRename?: (name: string) => Promise<unknown>;
   editDialog?: (open: boolean, onOpenChange: (open: boolean) => void) => ReactNode;
+  /** More menu entries, shown between edit and delete. */
+  actions?: { label: string; disabled?: boolean; onSelect: () => void }[];
   onDelete: () => Promise<unknown>;
 }
 
@@ -39,6 +41,7 @@ export function ItemMenu({
   deleteWarning,
   onRename,
   editDialog,
+  actions = [],
   onDelete,
 }: ItemMenuProps) {
   const [dialog, setDialog] = useState<'edit' | 'delete'>();
@@ -57,6 +60,11 @@ export function ItemMenu({
           <DropdownMenuItem onClick={() => setDialog('edit')}>
             {editDialog ? 'Edit' : 'Rename'}
           </DropdownMenuItem>
+          {actions.map(({ label, disabled, onSelect }) => (
+            <DropdownMenuItem key={label} disabled={disabled} onClick={onSelect}>
+              {label}
+            </DropdownMenuItem>
+          ))}
           <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
             Delete
           </DropdownMenuItem>

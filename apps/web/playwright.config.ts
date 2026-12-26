@@ -14,6 +14,8 @@ export default defineConfig({
   outputDir: './test-results',
   forbidOnly: Boolean(process.env.CI),
   reporter: 'list',
+  fullyParallel: true,
+  workers: 3,
   use: {
     baseURL: 'http://localhost:3000',
     // The installed Chrome, so no browser has to be downloaded.

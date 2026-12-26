@@ -3,8 +3,8 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { use } from 'react';
+import { Grid } from '@/components/grid/grid';
 import { QueryState } from '@/components/query-state';
-import { RecordsTable } from '@/components/table/records-table';
 import { api } from '@/lib/api';
 
 export default function TablePage({ params }: PageProps<'/app/tables/[tableId]'>) {
@@ -12,7 +12,7 @@ export default function TablePage({ params }: PageProps<'/app/tables/[tableId]'>
   const table = useQuery({ queryKey: ['table', tableId], queryFn: () => api.getTable(tableId) });
 
   return (
-    <main className="flex w-full flex-col gap-4 px-6 py-6">
+    <main className="flex h-[calc(100dvh-3rem)] w-full flex-col gap-3 px-4 pt-4">
       <QueryState query={table}>
         {(data) => (
           <>
@@ -25,7 +25,7 @@ export default function TablePage({ params }: PageProps<'/app/tables/[tableId]'>
               </Link>
               <h1 className="truncate text-2xl font-semibold tracking-tight">{data.name}</h1>
             </div>
-            <RecordsTable table={data} />
+            <Grid key={data.id} table={data} />
           </>
         )}
       </QueryState>

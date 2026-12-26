@@ -1,0 +1,206 @@
+import { MAX_FIELD_WIDTH, MIN_FIELD_WIDTH, type Field } from '@gridbase/shared';
+import { Plus } from 'lucide-react';
+import { useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { ItemMenu } from '@/components/item-menu';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { FieldDialog } from './field-dialog';
+import { GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
+import type { useFields } from './use-fields';
+
+export const ADD_FIELD_WIDTH = 48;
+
+interface GridHeaderProps {
+  fields: Field[];
+  actions: ReturnType<typeof useFields>;
+  /** Shows a width while the edge of a column is being dragged. */
+  onResizePreview: (preview: { id: string; width: number } | undefined) => void;
+}
+
+const limitWidth = (width: number) =>
+  Math.round(Math.max(MIN_FIELD_WIDTH, Math.min(width, MAX_FIELD_WIDTH)));
+
+export function GridHeader({ fields, actions, onResizePreview }: GridHeaderProps) {
+  const [adding, setAdding] = useState(false);
+  const [dragged, setDragged] = useState<string>();
+  /** The dragged field would be placed before this position. */
+  const [dropAt, setDropAt] = useState<number>();
+
+  function onDragOver(event: DragEvent<HTMLElement>, index: number) {
+    if (!dragged) return;
+    event.preventDefault();
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    setDropAt(event.clientX < left + width / 2 ? index : index + 1);
+  }
+
+  function endDrag() {
+    setDragged(undefined);
+    setDropAt(undefined);
+  }
+
+  function onDrop(event: DragEvent) {
+    event.preventDefault();
+    const from = fields.findIndex((field) => field.id === dragged);
+    if (from >= 0 && dropAt !== undefined) {
+      const to = dropAt > from ? dropAt - 1 : dropAt;
+      if (to !== from) void actions.move(fields[from]!, to);
+    }
+    endDrag();
+  }
+
+  return (
+    <div
+      role="row"
+      aria-rowindex={1}
+      className="sticky top-0 z-30 flex border-b bg-muted text-sm font-medium"
+      style={{ height: ROW_HEIGHT }}
+      onDrop={onDrop}
+    >
+      <div
+        role="columnheader"
+        aria-label="Row number"
+        className="sticky left-0 z-10 shrink-0 border-r bg-muted"
+        style={{ width: GUTTER_WIDTH }}
+      />
+      {fields.map((field, index) => (
+        <div
+          key={field.id}
+          role="columnheader"
+          aria-label={field.name}
+          aria-colindex={index + 2}
+          className={cn(
+            'relative flex shrink-0 items-center border-r pl-3',
+            field.id === dragged && 'opacity-50',
+          )}
+          style={{ width: field.width }}
+          onDragOver={(event) => onDragOver(event, index)}
+        >
+          {(dropAt === index || (dropAt === fields.length && index === dropAt - 1)) && (
+            <span
+              className={cn(
+                'absolute inset-y-0 z-10 w-0.5 bg-blue-600',
+                dropAt === index ? '-left-px' : '-right-px',
+              )}
+            />
+          )}
+          <span
+            draggable
+            className="min-w-0 flex-1 cursor-grab truncate py-2"
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = 'move';
+              // Firefox only starts a drag that carries data.
+              event.dataTransfer.setData('text/plain', field.name);
+              setDragged(field.id);
+            }}
+            onDragEnd={endDrag}
+          >
+            {field.name}
+          </span>
+          <ItemMenu
+            kind="field"
+            name={field.name}
+            deleteWarning="Its value is deleted from every record."
+            editDialog={(open, onOpenChange) => (
+              <FieldDialog
+                open={open}
+                onOpenChange={onOpenChange}
+                field={field}
+                onSubmit={(value) => actions.update(field, value)}
+              />
+            )}
+            actions={[
+              {
+                label: 'Move left',
+                disabled: index === 0,
+                onSelect: () => void actions.move(field, index - 1),
+              },
+              {
+                label: 'Move right',
+                disabled: index === fields.length - 1,
+                onSelect: () => void actions.move(field, index + 1),
+              },
+            ]}
+            onDelete={() => actions.remove(field)}
+          />
+          <ResizeHandle
+            field={field}
+            onPreview={(width) => onResizePreview(width ? { id: field.id, width } : undefined)}
+            onResize={(width) => void actions.resize(field, width)}
+          />
+        </div>
+      ))}
+      <div
+        role="columnheader"
+        aria-label="Add a field"
+        className="grid shrink-0 place-items-center"
+        style={{ width: ADD_FIELD_WIDTH }}
+      >
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="New field"
+          onClick={() => setAdding(true)}
+        >
+          <Plus />
+        </Button>
+      </div>
+      <FieldDialog open={adding} onOpenChange={setAdding} onSubmit={actions.create} />
+    </div>
+  );
+}
+
+function ResizeHandle({
+  field,
+  onPreview,
+  onResize,
+}: {
+  field: Field;
+  onPreview: (width: number | undefined) => void;
+  onResize: (width: number) => void;
+}) {
+  const [start, setStart] = useState<{ x: number; width: number }>();
+  const widthAt = (event: PointerEvent) => limitWidth(start!.width + event.clientX - start!.x);
+
+  function onPointerDown(event: PointerEvent<HTMLElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setStart({ x: event.clientX, width: field.width });
+  }
+
+  function onPointerUp(event: PointerEvent) {
+    if (!start) return;
+    const width = widthAt(event);
+    setStart(undefined);
+    onPreview(undefined);
+    if (width !== start.width) onResize(width);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    const step = { ArrowLeft: -20, ArrowRight: 20 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    onResize(limitWidth(field.width + step));
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Resize ${field.name}`}
+      aria-valuenow={field.width}
+      aria-valuemin={MIN_FIELD_WIDTH}
+      aria-valuemax={MAX_FIELD_WIDTH}
+      tabIndex={0}
+      className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-blue-600/40 focus-visible:bg-blue-600"
+      onPointerDown={onPointerDown}
+      onPointerMove={(event) => start && onPreview(widthAt(event))}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => {
+        setStart(undefined);
+        onPreview(undefined);
+      }}
+      onKeyDown={onKeyDown}
+    />
+  );
+}
