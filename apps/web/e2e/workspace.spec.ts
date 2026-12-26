@@ -3,6 +3,11 @@ import { ownAddress, PASSWORD, signUp } from './support';
 
 test.use(ownAddress());
 
+test('other sites cannot show the app in a frame', async ({ request }) => {
+  const { 'content-security-policy': policy } = (await request.get('/login')).headers();
+  expect(policy).toContain("frame-ancestors 'none'");
+});
+
 test('an expired login leads to the login page', async ({ page, context }) => {
   await signUp(page);
   await page.getByRole('button', { name: 'New workspace' }).click();

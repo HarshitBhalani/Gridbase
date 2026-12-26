@@ -1,6 +1,16 @@
 import type { NextConfig } from 'next';
 
-const apiUrl = process.env.API_URL ?? 'http://localhost:4000';
+const securityHeaders = [
+  // Other sites cannot show Gridbase in a frame and trick people into clicking.
+  {
+    key: 'Content-Security-Policy',
+    value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+  },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'same-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), microphone=()' },
+];
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -9,9 +19,9 @@ const nextConfig: NextConfig = {
       '*.css': { loaders: ['@tailwindcss/turbopack'], as: '*.css' },
     },
   },
-  // The browser only talks to this origin, so login cookies stay first-party.
-  async rewrites() {
-    return [{ source: '/api/:path*', destination: `${apiUrl}/api/:path*` }];
+  // The API sets its own.
+  async headers() {
+    return [{ source: '/((?!api/).*)', headers: securityHeaders }];
   },
 };
 

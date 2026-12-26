@@ -10,6 +10,12 @@ export class HealthController {
 
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
 
+  /** For hosts that ask every few seconds, which would keep a serverless database awake. */
+  @Get('live')
+  live() {
+    return { status: 'ok' };
+  }
+
   @Get()
   async check() {
     try {

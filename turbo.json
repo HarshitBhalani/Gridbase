@@ -7,6 +7,8 @@
     "API_URL",
     "WEB_URL",
     "BETTER_AUTH_SECRET",
+    "ALLOW_SIGN_UP",
+    "PROXY_SECRET",
     "API_RATE_PER_SECOND",
     "API_RATE_PER_DAY",
     "API_WRONG_KEYS_PER_MINUTE",
@@ -21,7 +23,6 @@
     },
     "build": {
       "dependsOn": ["^build", "db:generate"],
-      "env": ["API_URL"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "dev": {

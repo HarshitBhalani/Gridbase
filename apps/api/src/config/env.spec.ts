@@ -35,6 +35,12 @@ describe('parseEnv', () => {
     ]);
   });
 
+  it('reads whether people can sign up', () => {
+    expect(parseEnv(valid).ALLOW_SIGN_UP).toBe(true);
+    expect(parseEnv({ ...valid, ALLOW_SIGN_UP: 'false' }).ALLOW_SIGN_UP).toBe(false);
+    expect(errorFor({ ...valid, ALLOW_SIGN_UP: 'maybe' })).toContain('ALLOW_SIGN_UP');
+  });
+
   it('names every missing setting', () => {
     const message = errorFor({});
     for (const key of Object.keys(valid)) expect(message).toContain(key);

@@ -1,6 +1,7 @@
 import { StandardSchemaValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
+import { webAppOnly } from './common/web-app-only.js';
 import { ENV } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { setupDocs } from './public-api/docs.js';
@@ -12,7 +13,8 @@ export const appOptions = { bodyParser: false };
 export function configureApp(app: NestExpressApplication) {
   const env = app.get<Env>(ENV);
   // Makes request.ip the address of the visitor instead of the proxy.
-  app.set('trust proxy', env.TRUSTED_PROXIES);
+  app.set('trust proxy', env.PROXY_SECRET ? true : env.TRUSTED_PROXIES);
+  if (env.PROXY_SECRET) app.use(webAppOnly(env.PROXY_SECRET, env.WEB_URL));
   app.setGlobalPrefix('api');
   app.use(helmet());
   app.useGlobalPipes(new StandardSchemaValidationPipe());

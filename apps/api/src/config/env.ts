@@ -11,6 +11,10 @@ const envSchema = z.object({
   /** Address people open in the browser. */
   WEB_URL: z.url({ protocol: /^https?$/ }),
   BETTER_AUTH_SECRET: z.string().min(32),
+  /** Set to "false" to stop new people from creating accounts. */
+  ALLOW_SIGN_UP: z.stringbool().default(true),
+  /** Shared with the web app. When set, only requests that come through the web app are answered. */
+  PROXY_SECRET: z.string().min(32).optional(),
   API_RATE_PER_SECOND: z.coerce.number().int().min(1).default(10),
   API_RATE_PER_DAY: z.coerce.number().int().min(1).default(10_000),
   API_WRONG_KEYS_PER_MINUTE: z.coerce.number().int().min(1).default(20),

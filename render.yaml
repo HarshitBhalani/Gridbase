@@ -1,0 +1,44 @@
+# API server on Render. The steps are in docs/deploy.md.
+services:
+  - type: web
+    name: gridbase-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    # Deploys only what has passed the checks on GitHub.
+    autoDeployTrigger: checksPass
+    # NODE_ENV is "production", but building needs the development packages too.
+    buildCommand: >-
+      npx --yes pnpm@9.15.9 install --frozen-lockfile --prod=false &&
+      npx --yes pnpm@9.15.9 exec turbo build --filter=@gridbase/api
+    # The free plan has no separate step for updating the database before a deploy.
+    startCommand: >-
+      cd apps/api &&
+      node node_modules/prisma/build/index.js migrate deploy &&
+      exec node dist/main.js
+    # Does not use the database, so that Neon can sleep.
+    healthCheckPath: /api/health/live
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.2
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: PROXY_SECRET
+        generateValue: true
+      - key: ALLOW_SIGN_UP
+        value: 'true'

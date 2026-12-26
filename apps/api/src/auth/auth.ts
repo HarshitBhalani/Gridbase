@@ -16,6 +16,7 @@ export function createAuth(prisma: PrismaService, env: Env) {
     database: prismaAdapter(prisma, { provider: 'postgresql', transaction: true }),
     emailAndPassword: {
       enabled: true,
+      disableSignUp: !env.ALLOW_SIGN_UP,
       minPasswordLength: PASSWORD_MIN_LENGTH,
       maxPasswordLength: PASSWORD_MAX_LENGTH,
       // With this off, sign-up answers the same way whether or not the email is taken.
