@@ -3,19 +3,31 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "type": "module",
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test:browser": "playwright test"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@gridbase/shared": "workspace:*",
+    "@tanstack/react-query": "^5.108.10",
+    "better-auth": "^1.7.32",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "shadcn": "^4.24.1",
+    "tw-animate-css": "^1.5.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/turbopack": "^4.3.3",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
