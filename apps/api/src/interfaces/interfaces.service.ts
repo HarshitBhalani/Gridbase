@@ -19,8 +19,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
 import { newId } from '../common/id.js';
+import { newToken } from '../common/visitors.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ElementDataService } from './element-data.service.js';
@@ -104,7 +104,7 @@ export class InterfacesService {
   /** Sharing again makes a new link, so an old one never comes back to life. */
   async share(userId: string, id: string, shared: boolean): Promise<InterfaceSummary> {
     const { shareToken } = await this.requireInterface(userId, id);
-    const token = shared ? (shareToken ?? randomBytes(24).toString('hex')) : null;
+    const token = shared ? (shareToken ?? newToken()) : null;
     return this.prisma.interface.update({
       where: { id },
       data: { shareToken: token },

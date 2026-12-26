@@ -530,3 +530,97 @@ export interface InterfaceView {
   pages: PageSummary[];
   page: (PageSummary & { elements: ViewElement[] }) | null;
 }
+
+export const MAX_FORMS = 100;
+export const MAX_QUESTIONS = 100;
+/** Shorter than in a table, because anyone can send answers. */
+export const MAX_ANSWER_LENGTH = 10_000;
+
+export const formContentInput = z.strictObject({
+  description: z.string().max(5000),
+  /** Shown after an answer was sent. */
+  thanks: z.string().max(1000),
+  questions: z
+    .array(
+      z.strictObject({
+        fieldId: idParam,
+        /** Shown instead of the name of the field, unless it is empty. */
+        label: z.string().max(200),
+        help: z.string().max(500),
+        required: z.boolean(),
+      }),
+    )
+    .max(MAX_QUESTIONS)
+    .refine(
+      (questions) => new Set(questions.map(({ fieldId }) => fieldId)).size === questions.length,
+      'Ask for each field once',
+    ),
+});
+export type FormContent = z.infer<typeof formContentInput>;
+export type FormQuestion = FormContent['questions'][number];
+
+export const createFormInput = z.strictObject({ name, tableId: idParam });
+export type CreateFormInput = z.infer<typeof createFormInput>;
+export const updateFormInput = z
+  .strictObject({ name: name.optional(), content: formContentInput.optional() })
+  .refine(
+    (input) => Object.values(input).some((value) => value !== undefined),
+    'Nothing to change',
+  );
+export type UpdateFormInput = z.infer<typeof updateFormInput>;
+
+export interface FormDetail {
+  id: string;
+  name: string;
+  tableId: string;
+  content: FormContent;
+  /** Part of the public link. Null while the form is closed. */
+  token: string | null;
+}
+
+/** What people see who fill in a form. It says nothing else about the table. */
+export interface OpenForm {
+  name: string;
+  description: string;
+  thanks: string;
+  questions: {
+    id: string;
+    type: FieldType;
+    label: string;
+    help: string;
+    required: boolean;
+    choices: Choice[];
+  }[];
+}
+
+export const answerInput = z.strictObject({
+  values,
+  /** People do not see this field, but programs that send spam fill it in. */
+  website: z.string().max(1000).optional(),
+});
+export type AnswerInput = z.infer<typeof answerInput>;
+
+export const WORKSPACE_ROLES = ['OWNER', 'MEMBER'] as const;
+export const MAX_MEMBERS = 100;
+export const roleInput = z.strictObject({ role: z.enum(WORKSPACE_ROLES) });
+export type RoleInput = z.infer<typeof roleInput>;
+
+export interface WorkspaceMember {
+  id: string;
+  name: string;
+  email: string;
+  role: WorkspaceRole;
+}
+
+export interface WorkspaceTeam {
+  members: WorkspaceMember[];
+  /** The link to join. Only owners get to see it. */
+  invite: { token: string; expiresAt: string } | null;
+}
+
+/** What someone sees who opens the link to join. */
+export interface InviteSummary {
+  workspace: string;
+  /** Whether they are in the workspace already. */
+  joined: boolean;
+}

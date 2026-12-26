@@ -96,6 +96,7 @@ model Workspace {
   members   WorkspaceMember[]
   bases     Base[]
   apiUsage  ApiUsage[]
+  invite    Invite?
 
   @@map("workspace")
 }
@@ -111,6 +112,17 @@ model WorkspaceMember {
   @@id([workspaceId, userId])
   @@index([userId])
   @@map("workspace_member")
+}
+
+/// A link that lets whoever has it join a workspace.
+model Invite {
+  workspaceId String    @id
+  token       String    @unique
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("invite")
 }
 
 model Base {
@@ -153,6 +165,7 @@ model Table {
   base      Base     @relation(fields: [baseId], references: [id], onDelete: Cascade)
   fields    Field[]
   views     View[]
+  forms     Form[]
 
   @@index([baseId])
   @@map("table")
@@ -198,6 +211,23 @@ model View {
 
   @@index([tableId])
   @@map("view")
+}
+
+/// Lets people without an account add records to a table.
+model Form {
+  id        String   @id
+  tableId   String
+  name      String
+  /// FormContent in packages/shared
+  content   Json
+  /// Whoever knows it can fill in the form.
+  token     String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  table     Table    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId])
+  @@map("form")
 }
 
 /// Pages that show the records of a base, for people who only need a part of it.

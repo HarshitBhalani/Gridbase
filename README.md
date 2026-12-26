@@ -9,6 +9,8 @@ Open-source data workspace for developers, built on PostgreSQL.
   tested with 100,000 records
 - **Search, filter, sort** and saved views, as a grid, kanban board or calendar
 - **Interfaces**: pages with numbers, charts and lists, published for your team or with a public link
+- **Forms** that anyone with the link can fill in, without an account
+- **Teams**: invite people to a workspace with a link
 - **CSV** import and export
 - **Public REST API** for your own apps, with API keys, rate limits and a request log
 - **Your data in PostgreSQL**, with one real table for each table you create
