@@ -1,5 +1,8 @@
 import {
+  idParam,
+  MAX_FILES_PER_CELL,
   MAX_TEXT_LENGTH,
+  type Attachment,
   type CellValue,
   type Choice,
   type Field,
@@ -17,6 +20,7 @@ export const columnTypes = {
   DATE: sql`date`,
   CHECKBOX: sql`boolean not null default false`,
   SELECT: sql`text`,
+  FILES: sql`jsonb`,
 } satisfies Record<FieldType, unknown>;
 
 export const fieldSelect = {
@@ -60,6 +64,17 @@ export function valueSchema(field: Field): z.ZodType<CellValue> {
         .string()
         .refine((id) => field.choices.some((choice) => choice.id === id), 'Unknown choice')
         .nullable();
+    case 'FILES':
+      // Everything but the ID is filled in later, from what is known about the file.
+      return z
+        .array(z.object({ id: idParam }), 'Use a list of files like [{ "id": "file_..." }]')
+        .max(MAX_FILES_PER_CELL, `Use up to ${MAX_FILES_PER_CELL} files`)
+        .refine(
+          (files) => new Set(files.map(({ id }) => id)).size === files.length,
+          'Add each file once',
+        )
+        .nullable()
+        .transform((files) => (files?.length ? (files as Attachment[]) : null));
   }
 }
 

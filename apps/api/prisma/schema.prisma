@@ -166,9 +166,27 @@ model Table {
   fields    Field[]
   views     View[]
   forms     Form[]
+  files     File[]
 
   @@index([baseId])
   @@map("table")
+}
+
+/// What is known about a file. Cells of FILES fields refer to it, its content is in the file storage.
+model File {
+  id          String    @id
+  /// Null once the table is deleted. The file follows soon.
+  tableId     String?
+  name        String
+  type        String
+  size        Int
+  createdAt   DateTime  @default(now())
+  /// Since when no record is known to use it. It is deleted after a while.
+  unusedSince DateTime? @default(now()) @db.Timestamptz(3)
+  table       Table?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([tableId])
+  @@map("file")
 }
 
 enum FieldType {
@@ -177,6 +195,7 @@ enum FieldType {
   DATE
   CHECKBOX
   SELECT
+  FILES
 }
 
 model Field {

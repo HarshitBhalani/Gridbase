@@ -39,7 +39,22 @@ the requests it forwards, and the API turns away requests without it.
 3. Deploy. If the address is not the one you gave Render, correct `WEB_URL` there. Login only works
    from that exact address, so it does not work on Vercel's preview addresses.
 
-## 4. Check
+## 4. Files (optional)
+
+Render's free plan empties its disk at every restart, so files need a place of their own. Without
+one, everything else works and the field type **Files** is not offered. Any storage that speaks the
+S3 protocol will do, for example [Cloudflare R2](https://developers.cloudflare.com/r2/pricing/), which
+has a free amount each month:
+
+1. Create a private bucket.
+2. Create an API token that can read and write objects **in this bucket only**.
+3. Add these variables on Render: `S3_ENDPOINT` (`https://ACCOUNT_ID.r2.cloudflarestorage.com`),
+   `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Other providers may also need
+   `S3_REGION`.
+
+Keep `MAX_FILE_MB` at 4, because Vercel does not pass on larger requests.
+
+## 5. Check
 
 - `https://your-project.vercel.app/api/health` shows `{"status":"ok","database":"up"}`.
 - `https://….onrender.com/api/health` shows `403`. If it does not, `PROXY_SECRET` is missing.
@@ -60,7 +75,8 @@ not confirm email addresses or reset passwords yet, so keep sign-up closed on a 
   each one counts for itself.
 - **Updates.** A push to `main` goes live on Render once the checks on GitHub pass. Vercel does not
   wait for them.
-- **Backups.** Export important tables as CSV, or use `pg_dump` with the connection string.
+- **Backups.** Export important tables as CSV, or use `pg_dump` with the connection string. Neither
+  contains the files, only their names.
 
 ## Other hosts
 

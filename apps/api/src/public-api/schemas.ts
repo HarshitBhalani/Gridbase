@@ -93,12 +93,22 @@ const table = z.object({
 export type PublicTable = z.infer<typeof table>;
 const base = z.object({ id: id('base'), name: z.string(), tables: z.array(table) });
 export type PublicBase = z.infer<typeof base>;
+const attachment = z.object({
+  id: id('file'),
+  name: z.string(),
+  type: z.string(),
+  size: z.number().int().describe('In bytes'),
+  url: z.string().describe('Opens the file without a key, for at least an hour'),
+});
 const record = z.object({
   id: id('rec'),
   createdAt: time,
   updatedAt: time,
   values: z
-    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]).nullable())
+    .record(
+      z.string(),
+      z.union([z.string(), z.number(), z.boolean(), z.array(attachment)]).nullable(),
+    )
     .describe('Cell values by field. Empty cells are null.')
     .meta({ example: { Name: 'Website', Price: 1250.5, Due: '2026-12-31', Paid: false } }),
 });
@@ -107,6 +117,7 @@ export const answers = {
   table,
   record,
   records: z.array(record),
+  attachment,
   page: z.object({
     records: z.array(record),
     nextCursor: z.string().nullable().describe('Null on the last page').meta({ example: null }),

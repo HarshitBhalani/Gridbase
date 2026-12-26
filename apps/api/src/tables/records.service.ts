@@ -14,8 +14,9 @@ import {
 } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { newId } from '../common/id.js';
+import { attachFiles } from './attach-files.js';
 import { DataTables, type DataDatabase } from './data-tables.js';
-import { createValueParser, toField, type ValueParser } from './field-values.js';
+import { createValueParser, toField } from './field-values.js';
 import { afterCursor, matching, readCursor, sortKeys, toCursor } from './record-query.js';
 import { TablesService, type Scope } from './tables.service.js';
 
@@ -86,9 +87,10 @@ export class RecordsService {
     { records }: CreateRecordsInput,
   ): Promise<TableRecord[]> {
     return this.write(scope, tableId, async (db, fields, parse) => {
+      const parsed = await parse(records);
       const rows = await db
         .insertInto(asTable(tableId))
-        .values(records.map(({ values }) => ({ id: newId('rec'), ...parse(values) })))
+        .values(parsed.map((values) => ({ id: newId('rec'), ...values })))
         .returning(columns(fields))
         .execute();
       return (rows as Row[]).map((row) => toRecord(row, fields));
@@ -102,7 +104,8 @@ export class RecordsService {
     { records }: UpdateRecordsInput,
   ): Promise<TableRecord[]> {
     return this.write(scope, tableId, async (db, fields, parse) => {
-      const parsed = records.map(({ id, values }) => ({ id, values: parse(values) }));
+      const values = await parse(records);
+      const parsed = records.map(({ id }, index) => ({ id, values: values[index]! }));
       const updated = new Map<string, TableRecord>();
       // Always in the same order, so two overlapping updates cannot block each other forever.
       for (const { id, values } of parsed.toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
@@ -159,7 +162,12 @@ export class RecordsService {
   private async write<T>(
     scope: Scope,
     tableId: string,
-    run: (db: Transaction<DataDatabase>, fields: Field[], parse: ValueParser) => Promise<T>,
+    run: (
+      db: Transaction<DataDatabase>,
+      fields: Field[],
+      /** Checks the values and turns them into what is stored. */
+      parse: (records: { values: Record<string, unknown> }[]) => Promise<Record<string, unknown>[]>,
+    ) => Promise<T>,
   ): Promise<T> {
     await this.tables.get(scope, tableId);
     return this.dataTables.db.transaction().execute(async (db) => {
@@ -172,7 +180,15 @@ export class RecordsService {
         select id, name, type, width, choices from public.field
         where "tableId" = ${tableId} order by position`.execute(db);
       const fields = rows.map(toField);
-      return run(db, fields, createValueParser(fields));
+      const parse = createValueParser(fields);
+      return run(db, fields, (records) =>
+        attachFiles(
+          db,
+          tableId,
+          fields,
+          records.map(({ values }) => parse(values)),
+        ),
+      );
     });
   }
 }

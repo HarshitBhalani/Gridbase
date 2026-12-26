@@ -58,6 +58,8 @@ function containsText(field: Field, text: string): Condition[] {
         .map(({ id }) => id);
       return ids.length > 0 ? [sql`${column} = any(${ids}::text[])`] : [];
     }
+    case 'FILES':
+      return [sql`jsonb_path_query_array(${column}, '$[*].name')::text ilike ${like}`];
     case 'CHECKBOX':
       return [];
   }
@@ -176,6 +178,8 @@ export function sortKeys(fields: Field[], sort: RecordView['sort'] = []): SortKe
         type = sql`int`;
         value = z.int32();
         break;
+      case 'FILES':
+        throw new BadRequestException(`${field.name}: Files cannot be sorted`);
     }
     const symbol = direction === 'asc' ? sql`>` : sql`<`;
     return {

@@ -5,10 +5,12 @@ import { ConfigModule, ENV } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { PrismaService } from './database/prisma.service.js';
+import { FilesModule } from './files/files.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { HealthController } from './health/health.controller.js';
 import { InterfacesModule } from './interfaces/interfaces.module.js';
 import { PublicApiModule } from './public-api/public-api.module.js';
+import { SettingsController } from './settings/settings.controller.js';
 import { TablesModule } from './tables/tables.module.js';
 import { TeamController } from './workspaces/team.controller.js';
 import { TeamService } from './workspaces/team.service.js';
@@ -20,6 +22,7 @@ import { WorkspacesService } from './workspaces/workspaces.service.js';
     ConfigModule,
     DatabaseModule,
     TablesModule,
+    FilesModule,
     PublicApiModule,
     InterfacesModule,
     FormsModule,
@@ -34,7 +37,7 @@ import { WorkspacesService } from './workspaces/workspaces.service.js';
       }),
     }),
   ],
-  controllers: [HealthController, WorkspacesController, TeamController],
+  controllers: [HealthController, SettingsController, WorkspacesController, TeamController],
   providers: [WorkspacesService, TeamService],
 })
 export class AppModule {}

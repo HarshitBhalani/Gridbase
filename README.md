@@ -5,8 +5,8 @@ Open-source data workspace for developers, built on PostgreSQL.
 > Early development. Not ready for production use: email addresses are not confirmed and there is no
 > password reset yet.
 
-- **Tables** with text, number, date, checkbox and select fields, in a fast grid that has been
-  tested with 100,000 records
+- **Tables** with text, number, date, checkbox, select and file fields, in a fast grid that has
+  been tested with 100,000 records
 - **Search, filter, sort** and saved views, as a grid, kanban board or calendar
 - **Interfaces**: pages with numbers, charts and lists, published for your team or with a public link
 - **Forms** that anyone with the link can fill in, without an account

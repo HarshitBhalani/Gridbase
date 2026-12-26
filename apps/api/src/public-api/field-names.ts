@@ -12,6 +12,8 @@ export class FieldNames {
   constructor(
     private readonly fields: Field[],
     private readonly answerWith: KeysQuery['keys'] = 'name',
+    /** Adds links to files, and leaves other values as they are. */
+    private readonly withLinks: (value: CellValue) => CellValue = (value) => value,
   ) {
     // An ID wins over a field that happens to be named like it.
     this.byRef = new Map([
@@ -45,9 +47,10 @@ export class FieldNames {
   }
 
   toRecord(record: TableRecord): TableRecord {
-    if (this.answerWith === 'id') return record;
     const values = this.fields.map(({ id, name, type, choices }): [string, CellValue] => {
       const value = record.values[id] ?? null;
+      if (type === 'FILES') return [this.answerWith === 'id' ? id : name, this.withLinks(value)];
+      if (this.answerWith === 'id') return [id, value];
       if (type !== 'SELECT') return [name, value];
       return [name, choices.find((choice) => choice.id === value)?.name ?? null];
     });

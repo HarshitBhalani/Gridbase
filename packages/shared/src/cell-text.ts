@@ -1,9 +1,10 @@
-import type { CellValue, Field } from './index.js';
+import type { Attachment, CellValue, Field } from './index.js';
 
 /** The text of a cell, as shown in the grid and copied to the clipboard. */
 export function formatCell(field: Field, value: CellValue): string {
   if (field.type === 'CHECKBOX') return value === true ? 'TRUE' : 'FALSE';
   if (value === null) return '';
+  if (Array.isArray(value)) return value.map(({ name }) => name).join(', ');
   if (field.type === 'SELECT') {
     return field.choices.find((choice) => choice.id === value)?.name ?? '';
   }
@@ -16,7 +17,10 @@ const CHECKED = ['true', 'yes', '1', 'checked'];
 const UNCHECKED = ['', 'false', 'no', '0', 'unchecked'];
 
 /** Turns typed or pasted text into a cell value. Undefined when it does not fit the field. */
-export function parseCell(field: Field, text: string): CellValue | undefined {
+export function parseCell(
+  field: Field,
+  text: string,
+): Exclude<CellValue, Attachment[]> | undefined {
   if (field.type === 'TEXT') return text || null;
   const trimmed = text.trim();
   if (field.type === 'CHECKBOX') {
@@ -36,6 +40,9 @@ export function parseCell(field: Field, text: string): CellValue | undefined {
       const name = trimmed.toLowerCase();
       return field.choices.find((choice) => choice.name.toLowerCase() === name)?.id;
     }
+    case 'FILES':
+      // A name is not enough to find a file.
+      return undefined;
   }
 }
 

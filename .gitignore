@@ -3,6 +3,7 @@ dist/
 apps/api/src/generated/
 .next/
 .turbo/
+.data/
 coverage/
 test-results/
 playwright-report/

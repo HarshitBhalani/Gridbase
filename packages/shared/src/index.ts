@@ -61,8 +61,10 @@ export interface WorkspaceDetail extends WorkspaceSummary {
   bases: BaseSummary[];
 }
 
-export const FIELD_TYPES = ['TEXT', 'NUMBER', 'DATE', 'CHECKBOX', 'SELECT'] as const;
+export const FIELD_TYPES = ['TEXT', 'NUMBER', 'DATE', 'CHECKBOX', 'SELECT', 'FILES'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
+/** Files have no order and no groups. */
+export const canSort = (type: FieldType) => type !== 'FILES';
 
 export const MAX_FIELDS = 200;
 export const MAX_CHOICES = 200;
@@ -155,10 +157,45 @@ export const fieldOrderInput = z.strictObject({ fieldIds: z.array(idParam).max(M
 export type FieldOrderInput = z.infer<typeof fieldOrderInput>;
 
 /**
- * TEXT: string, NUMBER: number, DATE: "2026-12-31", CHECKBOX: boolean, SELECT: choice ID.
- * Empty cells are null.
+ * TEXT: string, NUMBER: number, DATE: "2026-12-31", CHECKBOX: boolean, SELECT: choice ID,
+ * FILES: a list that is never empty. Empty cells are null.
  */
-export type CellValue = string | number | boolean | null;
+export type CellValue = string | number | boolean | null | Attachment[];
+
+/** A file in a cell. Only the ID counts when a cell is changed. */
+export interface Attachment {
+  id: string;
+  name: string;
+  /** Known for images and PDFs, "application/octet-stream" for everything else. */
+  type: string;
+  /** In bytes. */
+  size: number;
+  /** For people without a login. Works for a few hours. */
+  url?: string;
+}
+
+export const MAX_FILES_PER_CELL = 20;
+/** The types that browsers can show and that cannot contain a program. */
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
+
+export const uploadQuery = z.strictObject({
+  /** The name of the file. */
+  name: z
+    .string()
+    .trim()
+    .min(1, 'The file needs a name')
+    .max(200, 'The name of the file is too long')
+    .regex(/^\P{Cc}*$/u, 'The name of the file has characters that do not work')
+    // Slashes belong to folders, and the others can make "exe.png" out of "gnp.exe".
+    .transform((name) => name.replace(/[/\\\u202A-\u202E\u2066-\u2069]/g, '_')),
+});
+export type UploadQuery = z.infer<typeof uploadQuery>;
+
+/** What this server can do, for everyone who opens it. */
+export interface ServerSettings {
+  /** Null when there is no place to keep files. */
+  maxFileBytes: number | null;
+}
 
 export interface TableRecord {
   id: string;
@@ -183,6 +220,7 @@ export const FILTER_OPERATORS = {
   DATE: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'isEmpty', 'isNotEmpty'],
   CHECKBOX: ['is'],
   SELECT: ['is', 'isNot', 'isEmpty', 'isNotEmpty'],
+  FILES: ['isNotEmpty', 'isEmpty'],
 } as const satisfies Record<FieldType, readonly string[]>;
 export type FilterOperator = (typeof FILTER_OPERATORS)[FieldType][number];
 

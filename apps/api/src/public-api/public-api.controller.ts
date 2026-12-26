@@ -1,23 +1,29 @@
 import {
   idParam,
+  uploadQuery,
   type CreateRecordsInput,
   type Field,
   type UpdateRecordsInput,
+  type UploadQuery,
 } from '@gridbase/shared';
 import {
   Body,
   Controller,
   Get,
   HttpCode,
+  Inject,
   Param,
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiDefaultResponse,
   ApiNoContentResponse,
@@ -26,7 +32,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
+import type { Request } from 'express';
+import { ENV } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { FilesService } from '../files/files.service.js';
 import { RecordsService } from '../tables/records.service.js';
 import { fieldSelect, toField } from '../tables/field-values.js';
 import { TablesService } from '../tables/tables.service.js';
@@ -65,6 +75,8 @@ export class PublicApiController {
     private readonly prisma: PrismaService,
     private readonly tables: TablesService,
     private readonly records: RecordsService,
+    private readonly files: FilesService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   @Get()
@@ -193,9 +205,30 @@ export class PublicApiController {
     return this.records.remove({ baseId }, tableId, ids);
   }
 
+  @Post('tables/:tableId/files')
+  @ApiOperation({
+    summary: 'Upload a file for a record',
+    description:
+      'Send the content as the body. Then add the file to a field of the type FILES: ' +
+      '`{ "Photos": [{ "id": "file_..." }] }`. The list replaces the one in the cell. ' +
+      'Files that no record uses are deleted after a day.',
+  })
+  @ApiConsumes('application/octet-stream')
+  @ApiBody({ schema: { type: 'string', format: 'binary' } })
+  @ApiCreatedResponse({ standardSchema: answers.attachment })
+  async uploadFile(
+    @BaseId() baseId: string,
+    @TableId() tableId: string,
+    @Query({ schema: uploadQuery }) { name }: UploadQuery,
+    @Req() request: Request,
+  ) {
+    const file = await this.files.upload({ baseId }, tableId, name, request);
+    return this.files.withLink(file, this.env.WEB_URL);
+  }
+
   private async names(baseId: string, tableId: string, keys: KeysQuery['keys']) {
     const { fields } = await this.tables.get({ baseId }, tableId);
-    return new FieldNames(fields, keys);
+    return new FieldNames(fields, keys, (value) => this.files.withLinks(value, this.env.WEB_URL));
   }
 }
 

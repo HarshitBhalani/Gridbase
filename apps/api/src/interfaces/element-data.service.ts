@@ -11,6 +11,7 @@ import {
 } from '@gridbase/shared';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { sql, type RawBuilder } from 'kysely';
+import { FilesService } from '../files/files.service.js';
 import { DataTables } from '../tables/data-tables.js';
 import { matching } from '../tables/record-query.js';
 import { asTable, RecordsService, reportFailedRead } from '../tables/records.service.js';
@@ -26,6 +27,7 @@ export class ElementDataService {
     private readonly tables: TablesService,
     private readonly records: RecordsService,
     private readonly dataTables: DataTables,
+    private readonly files: FilesService,
   ) {}
 
   /** For callers that have already checked access to the base. */
@@ -66,10 +68,12 @@ export class ElementDataService {
       cursor,
       limit: RECORDS_PER_ELEMENT,
     });
-    // Visitors must not receive fields that they do not see.
+    // Visitors must not receive fields that they do not see. They have no login to open files with.
     const records = page.records.map(({ values, ...record }) => ({
       ...record,
-      values: Object.fromEntries(fields.map(({ id }) => [id, values[id] ?? null])),
+      values: Object.fromEntries(
+        fields.map(({ id }) => [id, this.files.withLinks(values[id] ?? null)]),
+      ),
     }));
     return { kind: 'records', fields, page: { ...page, records } };
   }
@@ -161,6 +165,8 @@ function grouping(field: Field, interval: DateInterval) {
         key: sql<unknown>`left(${column}, ${sql.lit(LABEL_LENGTH)})`,
         order: [sql`2 desc nulls last`, sql`1`],
       };
+    case 'FILES':
+      throw new BadRequestException('Files cannot be grouped');
   }
 }
 

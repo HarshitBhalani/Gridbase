@@ -57,12 +57,10 @@ export class FormsService {
     const content: FormContent = {
       description: '',
       thanks: THANKS,
-      questions: fields.slice(0, MAX_QUESTIONS).map(({ id }, index) => ({
-        fieldId: id,
-        label: '',
-        help: '',
-        required: index === 0,
-      })),
+      questions: fields
+        .filter(isAskable)
+        .slice(0, MAX_QUESTIONS)
+        .map(({ id }, index) => ({ fieldId: id, label: '', help: '', required: index === 0 })),
     };
     const form = await this.prisma.form.create({
       data: { id: newId('form'), tableId, name, content },
@@ -149,7 +147,7 @@ export class FormsService {
     return form;
   }
 
-  /** Leaves out questions about fields that were deleted. */
+  /** Leaves out questions about fields that were deleted, or that a form cannot ask for. */
   private async findOpen(token: string) {
     const found = await this.prisma.form.findUnique({
       where: { token },
@@ -159,7 +157,9 @@ export class FormsService {
     const form = toForm(found);
     const { baseId } = found.table;
     const { fields } = await this.tables.get({ baseId }, form.tableId);
-    const known = new Map<string, Field>(fields.map((field) => [field.id, field]));
+    const known = new Map<string, Field>(
+      fields.filter(isAskable).map((field) => [field.id, field]),
+    );
     const questions = form.content.questions.flatMap(({ fieldId, label, ...question }) => {
       const field = known.get(fieldId);
       return field ? [{ ...question, field, label: label.trim() || field.name }] : [];
@@ -167,6 +167,9 @@ export class FormsService {
     return { form, baseId, questions };
   }
 }
+
+/** Strangers cannot put files on the server. */
+const isAskable = ({ type }: Field) => type !== 'FILES';
 
 const isBlank = (value: unknown) => typeof value === 'string' && value.trim() === '';
 

@@ -4,7 +4,7 @@ const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 const LENGTH = 16;
 
 export type IdPrefix =
-  'wsp' | 'base' | 'tbl' | 'fld' | 'opt' | 'rec' | 'key' | 'view' | 'ifc' | 'pag' | 'form';
+  'wsp' | 'base' | 'tbl' | 'fld' | 'opt' | 'rec' | 'key' | 'view' | 'ifc' | 'pag' | 'form' | 'file';
 
 /** Random public ID such as `base_4k9x0c7m2q8z1w5t`. The prefix shows what it points to. */
 export function newId(prefix: IdPrefix): string {

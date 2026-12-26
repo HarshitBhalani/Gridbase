@@ -262,6 +262,7 @@ describe('public API', () => {
       `${prefix}/tables/{tableId}/records/query`,
       `${prefix}/tables/{tableId}/records/{recordId}`,
       `${prefix}/tables/{tableId}/records/delete`,
+      `${prefix}/tables/{tableId}/files`,
     ]);
     const create = body.paths[`${prefix}/tables/{tableId}/records`].post;
     expect(create.requestBody.content['application/json'].schema.properties).toHaveProperty(
