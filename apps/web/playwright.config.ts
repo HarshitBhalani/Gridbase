@@ -16,6 +16,8 @@ export default defineConfig({
   reporter: 'list',
   fullyParallel: true,
   workers: 3,
+  // On GitHub, failures are then listed next to the commit.
+  reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: 'http://localhost:3000',
     // The installed Chrome, so no browser has to be downloaded.

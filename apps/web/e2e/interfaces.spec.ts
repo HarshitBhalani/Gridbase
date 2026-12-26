@@ -73,6 +73,8 @@ test('an interface can be built, published, used and shared', async ({ page, bro
   await launched.getByRole('dialog').getByLabel('Price').fill('900');
   await launched.getByRole('button', { name: 'Close' }).click();
   await expect(numberOf(launched, 'Biggest deal')).toHaveText('900');
+  // Chrome slows down tabs that are behind another one.
+  await launched.close();
 
   // Everyone else needs the link, and can only read.
   await page.getByRole('button', { name: 'Share' }).click();
