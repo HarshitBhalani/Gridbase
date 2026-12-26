@@ -1,5 +1,11 @@
-import { idParam, nameInput, type NameInput } from '@gridbase/shared';
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import {
+  baseUseInput,
+  idParam,
+  nameInput,
+  type BaseUseInput,
+  type NameInput,
+} from '@gridbase/shared';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { WorkspacesService } from './workspaces.service.js';
 
@@ -44,6 +50,21 @@ export class WorkspacesController {
     @Body({ schema: nameInput }) body: NameInput,
   ) {
     return this.workspaces.createBase(user.id, id, body.name);
+  }
+
+  @Get('bases')
+  listBases(@Session() { user }: UserSession) {
+    return this.workspaces.listBases(user.id);
+  }
+
+  @Put('bases/:id/use')
+  @HttpCode(204)
+  useBase(
+    @Session() { user }: UserSession,
+    @Param('id', { schema: idParam }) id: string,
+    @Body({ schema: baseUseInput }) body: BaseUseInput,
+  ) {
+    return this.workspaces.useBase(user.id, id, body);
   }
 
   @Get('bases/:id')

@@ -38,6 +38,19 @@ export interface BaseDetail extends BaseSummary {
   tables: TableSummary[];
 }
 
+/** A base on the home page of a user. */
+export interface HomeBase extends BaseDetail {
+  /** When this user last opened it. */
+  openedAt: string | null;
+  starred: boolean;
+}
+
+/** What a user did with a base. Only they see it. */
+export const baseUseInput = z
+  .strictObject({ opened: z.literal(true).optional(), starred: z.boolean().optional() })
+  .refine((use) => Object.values(use).some((value) => value !== undefined), 'Nothing to change');
+export type BaseUseInput = z.infer<typeof baseUseInput>;
+
 export interface WorkspaceSummary {
   id: string;
   name: string;
@@ -91,8 +104,9 @@ export interface TableDetail extends TableSummary {
 export interface SavedView {
   id: string;
   name: string;
-  /** Can refer to fields and choices that were deleted since. */
+  /** Both can refer to fields and choices that were deleted since. */
   view: RecordView;
+  layout: ViewLayout;
 }
 
 export interface TableWithViews extends TableDetail {
@@ -225,8 +239,26 @@ export const recordViewInput = z.strictObject({
 export type RecordView = z.infer<typeof recordViewInput>;
 export type FilterCondition = NonNullable<RecordView['filter']>['conditions'][number];
 
+export const ROW_HEIGHTS = ['short', 'medium', 'tall'] as const;
+export type RowHeight = (typeof ROW_HEIGHTS)[number];
+
+/** How a grid looks. It does not change which records are found. */
+export const viewLayoutInput = z.strictObject({
+  hidden: z.array(idParam).max(MAX_FIELDS).optional(),
+  rowHeight: z.enum(ROW_HEIGHTS).optional(),
+  /** Records with the same value in this field are shown together. */
+  groupBy: idParam.optional(),
+  /** Records get the colour of their choice in this SELECT field. */
+  colorBy: idParam.optional(),
+});
+export type ViewLayout = z.infer<typeof viewLayoutInput>;
+
 export const MAX_VIEWS = 100;
-export const createViewInput = z.strictObject({ name, view: recordViewInput });
+export const createViewInput = z.strictObject({
+  name,
+  view: recordViewInput,
+  layout: viewLayoutInput.optional(),
+});
 export type CreateViewInput = z.infer<typeof createViewInput>;
 export const updateViewInput = createViewInput
   .partial()

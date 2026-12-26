@@ -1,11 +1,24 @@
-import type { BaseDetail, BaseSummary, WorkspaceDetail, WorkspaceSummary } from '@gridbase/shared';
+import type {
+  BaseDetail,
+  BaseSummary,
+  BaseUseInput,
+  HomeBase,
+  WorkspaceDetail,
+  WorkspaceSummary,
+} from '@gridbase/shared';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { newId } from '../common/id.js';
 import { PrismaService } from '../database/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { DataTables } from '../tables/data-tables.js';
 
 const summary = { id: true, name: true } as const;
 const oldestFirst = [{ createdAt: 'asc' }, { id: 'asc' }] as const;
+const detail = {
+  ...summary,
+  workspaceId: true,
+  tables: { select: summary, orderBy: [...oldestFirst] },
+} satisfies Prisma.BaseSelect;
 
 /**
  * Every method takes the signed-in user's ID and only touches workspaces they belong to.
@@ -69,14 +82,39 @@ export class WorkspacesService {
     });
   }
 
+  /** The bases of all workspaces, those opened last first. */
+  async listBases(userId: string): Promise<HomeBase[]> {
+    const bases = await this.prisma.base.findMany({
+      where: { workspace: { members: { some: { userId } } } },
+      select: {
+        ...detail,
+        uses: { where: { userId }, select: { openedAt: true, starred: true } },
+      },
+      orderBy: [...oldestFirst],
+    });
+    return bases
+      .map(({ uses: [use], ...base }) => ({
+        ...base,
+        openedAt: use?.openedAt?.toISOString() ?? null,
+        starred: use?.starred ?? false,
+      }))
+      .sort((a, b) => (b.openedAt ?? '').localeCompare(a.openedAt ?? ''));
+  }
+
+  async useBase(userId: string, baseId: string, { opened, starred }: BaseUseInput) {
+    await this.getBase(userId, baseId);
+    const use = { openedAt: opened && new Date(), starred };
+    await this.prisma.baseUse.upsert({
+      where: { userId_baseId: { userId, baseId } },
+      create: { userId, baseId, ...use },
+      update: use,
+    });
+  }
+
   async getBase(userId: string, baseId: string): Promise<BaseDetail> {
     const base = await this.prisma.base.findFirst({
       where: { id: baseId, workspace: { members: { some: { userId } } } },
-      select: {
-        ...summary,
-        workspaceId: true,
-        tables: { select: summary, orderBy: [...oldestFirst] },
-      },
+      select: detail,
     });
     if (!base) throw new NotFoundException('Base not found');
     return base;

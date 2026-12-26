@@ -19,6 +19,7 @@ model User {
   sessions      Session[]
   accounts      Account[]
   memberships   WorkspaceMember[]
+  baseUses      BaseUse[]
 
   @@unique([email])
   @@map("user")
@@ -121,9 +122,24 @@ model Base {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   tables      Table[]
   apiKeys     ApiKey[]
+  uses        BaseUse[]
 
   @@index([workspaceId])
   @@map("base")
+}
+
+/// When a user last opened a base, and whether they starred it.
+model BaseUse {
+  userId   String
+  baseId   String
+  openedAt DateTime?
+  starred  Boolean   @default(false)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  base     Base      @relation(fields: [baseId], references: [id], onDelete: Cascade)
+
+  @@id([userId, baseId])
+  @@index([baseId])
+  @@map("base_use")
 }
 
 /// The records live in their own Postgres table, `data.<id>`. See src/tables/data-tables.ts.
@@ -173,6 +189,8 @@ model View {
   name      String
   /// RecordView in packages/shared
   view      Json
+  /// ViewLayout in packages/shared
+  layout    Json     @default("{}")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   table     Table    @relation(fields: [tableId], references: [id], onDelete: Cascade)

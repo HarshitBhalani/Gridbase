@@ -4,6 +4,7 @@ import {
   type RecordView,
   type SavedView,
   type UpdateViewInput,
+  type ViewLayout,
 } from '@gridbase/shared';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { newId } from '../common/id.js';
@@ -13,7 +14,7 @@ import type { ViewModel } from '../generated/prisma/models.js';
 import { matching, sortKeys } from './record-query.js';
 import { TablesService } from './tables.service.js';
 
-const summary = { id: true, name: true, view: true } as const;
+const summary = { id: true, name: true, view: true, layout: true } as const;
 
 @Injectable()
 export class ViewsService {
@@ -35,14 +36,14 @@ export class ViewsService {
   async create(
     userId: string,
     tableId: string,
-    { name, view }: CreateViewInput,
+    { name, view, layout = {} }: CreateViewInput,
   ): Promise<SavedView> {
     await this.checkView(userId, tableId, view);
     if ((await this.prisma.view.count({ where: { tableId } })) >= MAX_VIEWS) {
       throw new BadRequestException(`A table can have up to ${MAX_VIEWS} views`);
     }
     const created = await this.prisma.view.create({
-      data: { id: newId('view'), tableId, name, view: toJson(view) },
+      data: { id: newId('view'), tableId, name, view: toJson(view), layout: toJson(layout) },
       select: summary,
     });
     return toSavedView(created);
@@ -51,13 +52,13 @@ export class ViewsService {
   async update(
     userId: string,
     viewId: string,
-    { name, view }: UpdateViewInput,
+    { name, view, layout }: UpdateViewInput,
   ): Promise<SavedView> {
     const tableId = await this.tableOf(userId, viewId);
     if (view) await this.checkView(userId, tableId, view);
     const updated = await this.prisma.view.update({
       where: { id: viewId },
-      data: { name, view: view && toJson(view) },
+      data: { name, view: view && toJson(view), layout: layout && toJson(layout) },
       select: summary,
     });
     return toSavedView(updated);
@@ -88,9 +89,14 @@ export class ViewsService {
   }
 }
 
-const toJson = (view: RecordView) => view as Prisma.InputJsonObject;
+const toJson = (value: RecordView | ViewLayout) => value as Prisma.InputJsonObject;
 
-const toSavedView = ({ view, ...rest }: Pick<ViewModel, keyof typeof summary>): SavedView => ({
+const toSavedView = ({
+  view,
+  layout,
+  ...rest
+}: Pick<ViewModel, keyof typeof summary>): SavedView => ({
   ...rest,
   view: view as RecordView,
+  layout: layout as ViewLayout,
 });

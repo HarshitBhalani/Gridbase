@@ -53,6 +53,37 @@ describe('workspaces, bases and tables', () => {
     });
   });
 
+  it('lists the bases of a person, with stars and the last opened first', async () => {
+    const [person, other] = await Promise.all([signedInClient(app), signedInClient(app)]);
+    const first = await createAll(person);
+    const second = await createAll(person);
+    const home = async () => (await person.get('/api/bases').expect(200)).body;
+    const base = ({ baseId, workspaceId, tableId }: typeof first) => ({
+      id: baseId,
+      name: 'CRM',
+      workspaceId,
+      tables: [{ id: tableId, name: 'Clients' }],
+      openedAt: null,
+      starred: false,
+    });
+    expect(await home()).toEqual([base(first), base(second)]);
+
+    const use = `/api/bases/${second.baseId}/use`;
+    await person.put(use).send({ opened: true }).expect(204);
+    await person.put(use).send({ starred: true }).expect(204);
+    expect(await home()).toEqual([
+      { ...base(second), openedAt: expect.any(String), starred: true },
+      base(first),
+    ]);
+    await person.put(use).send({}).expect(400);
+    await other.put(use).send({ starred: true }).expect(404);
+    expect((await other.get('/api/bases').expect(200)).body).toEqual([]);
+
+    // The marks go away with the base.
+    await person.delete(`/api/bases/${second.baseId}`).expect(204);
+    expect(await home()).toEqual([base(first)]);
+  });
+
   it('renames and deletes', async () => {
     const { workspaceId, baseId, tableId } = await createAll(owner);
     for (const path of [`workspaces/${workspaceId}`, `bases/${baseId}`, `tables/${tableId}`]) {

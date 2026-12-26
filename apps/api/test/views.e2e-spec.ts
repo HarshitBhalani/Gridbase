@@ -30,15 +30,25 @@ describe('saved views', () => {
     };
     const made = await owner.post(`${table}/views`).send({ name: 'Mine', view }).expect(201);
     const { id } = made.body as SavedView;
-    expect(await views()).toEqual([{ id, name: 'Mine', view }]);
+    expect(await views()).toEqual([{ id, name: 'Mine', view, layout: {} }]);
 
     await owner.patch(`/api/views/${id}`).send({ name: 'Ours' }).expect(200);
-    expect(await views()).toEqual([{ id, name: 'Ours', view }]);
+    expect(await views()).toEqual([{ id, name: 'Ours', view, layout: {} }]);
     await owner
       .patch(`/api/views/${id}`)
       .send({ view: { search: 'x' } })
       .expect(200);
-    expect(await views()).toEqual([{ id, name: 'Ours', view: { search: 'x' } }]);
+    expect(await views()).toEqual([{ id, name: 'Ours', view: { search: 'x' }, layout: {} }]);
+
+    // Renaming leaves the layout alone.
+    const layout = { rowHeight: 'tall', hidden: ['fld_0000000000000000'] };
+    await owner.patch(`/api/views/${id}`).send({ layout }).expect(200);
+    await owner.patch(`/api/views/${id}`).send({ name: 'Tall' }).expect(200);
+    expect(await views()).toEqual([{ id, name: 'Tall', view: { search: 'x' }, layout }]);
+    await owner
+      .patch(`/api/views/${id}`)
+      .send({ layout: { rowHeight: 'huge' } })
+      .expect(400);
 
     await owner.delete(`/api/views/${id}`).expect(204);
     await owner.delete(`/api/views/${id}`).expect(404);
