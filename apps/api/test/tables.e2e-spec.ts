@@ -305,7 +305,7 @@ describe('fields and records', () => {
       .send({ records: [{ values: { [name.id]: 5 } }] })
       .expect(400);
     expect(wrong.body.message).toContain('Name:');
-    await owner.get(`${path}?limit=101`).expect(400);
+    await owner.get(`${path}?limit=501`).expect(400);
     await owner.get(`${path}?cursor=1%20OR%201=1`).expect(400);
     await owner.get('/api/tables/tbl_%00').expect(400);
   });

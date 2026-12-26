@@ -33,7 +33,7 @@ export function toField(row: Pick<FieldModel, keyof typeof fieldSelect>): Field 
 
 const emptyToNull = (value: string | null) => value || null;
 
-function valueSchema(field: Field): z.ZodType<CellValue> {
+export function valueSchema(field: Field): z.ZodType<CellValue> {
   switch (field.type) {
     case 'TEXT':
       return z

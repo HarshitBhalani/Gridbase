@@ -5,6 +5,7 @@ import {
   idParam,
   listRecordsQuery,
   nameInput,
+  queryRecordsInput,
   recordIdsInput,
   updateFieldInput,
   updateRecordsInput,
@@ -12,6 +13,7 @@ import {
   type FieldOrderInput,
   type ListRecordsQuery,
   type NameInput,
+  type QueryRecordsInput,
   type RecordIdsInput,
   type UpdateFieldInput,
   type UpdateRecordsInput,
@@ -112,6 +114,17 @@ export class TablesController {
     @Query({ schema: listRecordsQuery }) query: ListRecordsQuery,
   ) {
     return this.records.list(user.id, id, query);
+  }
+
+  /** Like listRecords, with search, filter and sort. They can be too long for a URL. */
+  @Post('tables/:id/records/query')
+  @HttpCode(200)
+  queryRecords(
+    @Session() { user }: UserSession,
+    @Id() id: string,
+    @Body({ schema: queryRecordsInput }) body: QueryRecordsInput,
+  ) {
+    return this.records.list(user.id, id, body);
   }
 
   @Post('tables/:id/records')

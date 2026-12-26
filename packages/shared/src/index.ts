@@ -53,7 +53,11 @@ export const MAX_FIELDS = 200;
 export const MAX_CHOICES = 200;
 export const MAX_TEXT_LENGTH = 100_000;
 export const MAX_RECORDS_PER_WRITE = 50;
-export const MAX_RECORDS_PER_PAGE = 100;
+export const MAX_RECORDS_PER_PAGE = 500;
+export const DEFAULT_RECORDS_PER_PAGE = 100;
+export const MAX_SEARCH_LENGTH = 200;
+export const MAX_CONDITIONS = 20;
+export const MAX_SORTS = 5;
 /** For requests that only name records, such as deleting. */
 export const MAX_IDS_PER_REQUEST = 500;
 export const DEFAULT_FIELD_WIDTH = 200;
@@ -140,20 +144,76 @@ export interface RecordPage {
   records: TableRecord[];
   /** Pass as `cursor` to get the next page. Null on the last page. */
   nextCursor: string | null;
+  /** How many records match in all. Only counted for the first page, null on the others. */
+  total: number | null;
 }
+
+/** What each field type can be compared with. Text ignores upper and lower case. */
+export const FILTER_OPERATORS = {
+  TEXT: ['contains', 'notContains', 'is', 'isNot', 'isEmpty', 'isNotEmpty'],
+  NUMBER: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'isEmpty', 'isNotEmpty'],
+  DATE: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'isEmpty', 'isNotEmpty'],
+  CHECKBOX: ['is'],
+  SELECT: ['is', 'isNot', 'isEmpty', 'isNotEmpty'],
+} as const satisfies Record<FieldType, readonly string[]>;
+export type FilterOperator = (typeof FILTER_OPERATORS)[FieldType][number];
+
+/** False for operators that only look at whether a cell is empty. */
+export const needsValue = (operator: FilterOperator) =>
+  operator !== 'isEmpty' && operator !== 'isNotEmpty';
 
 // Each value is checked against its field on the server.
 const values = z.record(z.string(), z.unknown());
 const upToLimit = <T extends z.ZodType>(item: T) => z.array(item).min(1).max(MAX_RECORDS_PER_WRITE);
 
 export const listRecordsQuery = z.strictObject({
-  limit: z.coerce.number().int().min(1).max(MAX_RECORDS_PER_PAGE).default(MAX_RECORDS_PER_PAGE),
+  limit: z.coerce.number().int().min(1).max(MAX_RECORDS_PER_PAGE).default(DEFAULT_RECORDS_PER_PAGE),
   cursor: z
     .string()
-    .regex(/^\d{1,18}$/, 'Invalid cursor')
+    .max(10_000)
+    .regex(/^[\w-]+$/, 'Invalid cursor')
     .optional(),
 });
 export type ListRecordsQuery = z.infer<typeof listRecordsQuery>;
+
+/** Search, filter and sort. Whether they fit the fields of the table is checked on the server. */
+export const recordViewInput = z.strictObject({
+  /** Finds records with this text in any field except checkboxes. */
+  search: z
+    .string()
+    .trim()
+    .max(MAX_SEARCH_LENGTH)
+    .regex(/^\P{Cc}*$/u, 'Remove line breaks and control characters')
+    .optional(),
+  filter: z
+    .strictObject({
+      match: z.enum(['all', 'any']).default('all'),
+      conditions: z
+        .array(
+          z.strictObject({
+            fieldId: idParam,
+            operator: z.enum(Object.values(FILTER_OPERATORS).flat()),
+            value: z.union([z.string().max(1000), z.number(), z.boolean()]).optional(),
+          }),
+        )
+        .max(MAX_CONDITIONS),
+    })
+    .optional(),
+  /** The first entry matters most. Empty cells always come last. */
+  sort: z
+    .array(z.strictObject({ fieldId: idParam, direction: z.enum(['asc', 'desc']).default('asc') }))
+    .max(MAX_SORTS)
+    .refine(
+      (sort) => new Set(sort.map(({ fieldId }) => fieldId)).size === sort.length,
+      'Sort by each field once',
+    )
+    .optional(),
+});
+export type RecordView = z.infer<typeof recordViewInput>;
+export type FilterCondition = NonNullable<RecordView['filter']>['conditions'][number];
+
+export const queryRecordsInput = listRecordsQuery.extend(recordViewInput.shape);
+export type QueryRecordsInput = z.infer<typeof queryRecordsInput>;
 
 export const createRecordsInput = z.strictObject({
   records: upToLimit(z.strictObject({ values })),

@@ -1,16 +1,22 @@
 import type {
   CreateRecordsInput,
   Field,
-  ListRecordsQuery,
+  QueryRecordsInput,
   RecordPage,
   TableRecord,
   UpdateRecordsInput,
 } from '@gridbase/shared';
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { newId } from '../common/id.js';
 import { DataTables, type DataDatabase } from './data-tables.js';
 import { createValueParser, toField, type ValueParser } from './field-values.js';
+import { afterCursor, matching, readCursor, sortKeys, toCursor } from './record-query.js';
 import { TablesService } from './tables.service.js';
 
 type Row = Record<string, unknown> & {
@@ -27,22 +33,37 @@ export class RecordsService {
     private readonly dataTables: DataTables,
   ) {}
 
-  async list(userId: string, tableId: string, query: ListRecordsQuery): Promise<RecordPage> {
+  async list(userId: string, tableId: string, query: QueryRecordsInput): Promise<RecordPage> {
     const { fields } = await this.tables.get(userId, tableId);
-    let select = this.dataTables.db
+    const keys = sortKeys(fields, query.sort);
+    const position = query.cursor === undefined ? undefined : readCursor(keys, query.cursor);
+    const matches = this.dataTables.db
       .selectFrom(asTable(tableId))
-      .select(columns(fields))
       .where('deleted_at', 'is', null)
-      .orderBy('seq')
-      // One extra row tells whether there is another page.
-      .limit(query.limit + 1);
-    if (query.cursor) select = select.where('seq', '>', query.cursor);
+      .where(matching(fields, query));
 
-    const rows = (await select.execute().catch(reportChangedTable)) as Row[];
-    const page = rows.slice(0, query.limit);
+    let page = matches
+      .select(columns(fields))
+      .select(keys.map(({ expression }, index) => expression.as(`sort_${index}`)));
+    if (position) page = page.where(afterCursor(keys, position));
+    for (const { order } of keys) page = page.orderBy(order);
+
+    const [found, count] = await Promise.all([
+      // One extra row tells whether there is another page.
+      page
+        .orderBy('seq')
+        .limit(query.limit + 1)
+        .execute(),
+      position
+        ? undefined
+        : matches.select(({ fn }) => fn.countAll<string>().as('total')).executeTakeFirstOrThrow(),
+    ]).catch(reportFailedRead);
+
+    const rows = found.slice(0, query.limit) as Row[];
     return {
-      records: page.map((row) => toRecord(row, fields)),
-      nextCursor: rows.length > query.limit ? page.at(-1)!.seq : null,
+      records: rows.map((row) => toRecord(row, fields)),
+      nextCursor: found.length > query.limit ? toCursor(keys, rows.at(-1)!) : null,
+      total: count ? Number(count.total) : null,
     };
   }
 
@@ -187,12 +208,16 @@ function toRecord(row: Row, fields: Field[]): TableRecord {
 
 const UNDEFINED_TABLE = '42P01';
 const UNDEFINED_COLUMN = '42703';
+const QUERY_CANCELED = '57014';
 
 /** Reads do not lock, so a field can be deleted between reading the fields and the records. */
-function reportChangedTable(error: unknown): never {
+function reportFailedRead(error: unknown): never {
   const code = (error as { code?: string }).code;
   if (code === UNDEFINED_TABLE || code === UNDEFINED_COLUMN) {
     throw new ConflictException('The table was just changed. Load it again.');
+  }
+  if (code === QUERY_CANCELED) {
+    throw new ServiceUnavailableException('This took too long. Try a simpler search or filter.');
   }
   throw error;
 }
