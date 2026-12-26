@@ -242,14 +242,23 @@ export type FilterCondition = NonNullable<RecordView['filter']>['conditions'][nu
 export const ROW_HEIGHTS = ['short', 'medium', 'tall'] as const;
 export type RowHeight = (typeof ROW_HEIGHTS)[number];
 
-/** How a grid looks. It does not change which records are found. */
+export const VIEW_TYPES = ['grid', 'kanban', 'calendar'] as const;
+export type ViewType = (typeof VIEW_TYPES)[number];
+
+/** How a view looks. It does not change which records are found. */
 export const viewLayoutInput = z.strictObject({
+  /** A grid, unless there is another type. */
+  type: z.enum(VIEW_TYPES).optional(),
   hidden: z.array(idParam).max(MAX_FIELDS).optional(),
   rowHeight: z.enum(ROW_HEIGHTS).optional(),
   /** Records with the same value in this field are shown together. */
   groupBy: idParam.optional(),
   /** Records get the colour of their choice in this SELECT field. */
   colorBy: idParam.optional(),
+  /** Each choice of this SELECT field is a column of a kanban view. */
+  stackBy: idParam.optional(),
+  /** The DATE field that places records in a calendar view. */
+  dateBy: idParam.optional(),
 });
 export type ViewLayout = z.infer<typeof viewLayoutInput>;
 
@@ -268,7 +277,12 @@ export const updateViewInput = createViewInput
   );
 export type UpdateViewInput = z.infer<typeof updateViewInput>;
 
-export const queryRecordsInput = listRecordsQuery.extend(recordViewInput.shape);
+export const queryRecordsInput = listRecordsQuery.extend(recordViewInput.shape).extend({
+  /** Only records with a date in this range, whatever the filter says. For calendars. */
+  within: z.strictObject({ fieldId: idParam, from: z.iso.date(), to: z.iso.date() }).optional(),
+});
+/** Which records to find, and in which order. */
+export type RecordQuery = Omit<z.infer<typeof queryRecordsInput>, 'limit' | 'cursor'>;
 export type QueryRecordsInput = z.infer<typeof queryRecordsInput>;
 
 const createRecordsUpTo = (max: number) =>

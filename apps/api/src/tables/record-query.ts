@@ -5,6 +5,7 @@ import {
   type Field,
   type FilterCondition,
   type FilterOperator,
+  type RecordQuery,
   type RecordView,
 } from '@gridbase/shared';
 import { BadRequestException } from '@nestjs/common';
@@ -19,13 +20,20 @@ const all = (conditions: Condition[]): Condition =>
 const any = (conditions: Condition[]): Condition =>
   conditions.length > 0 ? sql`(${sql.join(conditions, sql` or `)})` : sql`false`;
 
-/** Matches records that fit both the search and the filter. */
-export function matching(fields: Field[], { search, filter }: RecordView): Condition {
+/** Matches records that fit the search, the filter and the range of dates. */
+export function matching(fields: Field[], { search, filter, within }: RecordQuery): Condition {
   const conditions: Condition[] = [];
   if (search) conditions.push(any(fields.flatMap((field) => containsText(field, search))));
   if (filter && filter.conditions.length > 0) {
     const parts = filter.conditions.map((condition) => compare(fields, condition));
     conditions.push(filter.match === 'any' ? any(parts) : all(parts));
+  }
+  if (within) {
+    const { fieldId, from, to } = within;
+    conditions.push(
+      compare(fields, { fieldId, operator: 'gte', value: from }),
+      compare(fields, { fieldId, operator: 'lte', value: to }),
+    );
   }
   return all(conditions);
 }

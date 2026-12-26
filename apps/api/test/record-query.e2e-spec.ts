@@ -196,6 +196,16 @@ describe('search, filter and sort', () => {
     await query({ limit: 1, cursor, sort: [{ fieldId: name.id }] }).expect(400);
   });
 
+  it('finds the records of a range of dates, whatever the filter says', async () => {
+    const within = { fieldId: due.id, from: '2026-01-31', to: '2026-05-01' };
+    expect(await names({ within })).toEqual(['Item 10', 'item 2']);
+    const either = (value: string) => ({ fieldId: name.id, operator: 'contains', value });
+    const filter = { match: 'any', conditions: [either('zebra'), either('item 2')] };
+    expect(await names({ within, filter })).toEqual(['item 2']);
+    await query({ within: { ...within, fieldId: price.id } }).expect(400);
+    await query({ within: { ...within, to: '2026-02-30' } }).expect(400);
+  });
+
   it('hides records from other users', async () => {
     const stranger = await signedInClient(app);
     await stranger.post(`/api/tables/${tableId}/records/query`).send({}).expect(404);

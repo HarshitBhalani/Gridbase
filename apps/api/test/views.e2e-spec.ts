@@ -41,13 +41,13 @@ describe('saved views', () => {
     expect(await views()).toEqual([{ id, name: 'Ours', view: { search: 'x' }, layout: {} }]);
 
     // Renaming leaves the layout alone.
-    const layout = { rowHeight: 'tall', hidden: ['fld_0000000000000000'] };
+    const layout = { type: 'kanban', stackBy: fieldId, hidden: ['fld_0000000000000000'] };
     await owner.patch(`/api/views/${id}`).send({ layout }).expect(200);
     await owner.patch(`/api/views/${id}`).send({ name: 'Tall' }).expect(200);
     expect(await views()).toEqual([{ id, name: 'Tall', view: { search: 'x' }, layout }]);
     await owner
       .patch(`/api/views/${id}`)
-      .send({ layout: { rowHeight: 'huge' } })
+      .send({ layout: { type: 'wall' } })
       .expect(400);
 
     await owner.delete(`/api/views/${id}`).expect(204);
