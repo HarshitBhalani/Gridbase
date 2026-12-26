@@ -123,6 +123,7 @@ model Base {
   tables      Table[]
   apiKeys     ApiKey[]
   uses        BaseUse[]
+  interfaces  Interface[]
 
   @@index([workspaceId])
   @@map("base")
@@ -197,6 +198,40 @@ model View {
 
   @@index([tableId])
   @@map("view")
+}
+
+/// Pages that show the records of a base, for people who only need a part of it.
+model Interface {
+  id         String   @id
+  baseId     String
+  name       String
+  /// Whoever knows it can read the published pages.
+  shareToken String?  @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  base       Base     @relation(fields: [baseId], references: [id], onDelete: Cascade)
+  pages      Page[]
+
+  @@index([baseId])
+  @@map("interface")
+}
+
+model Page {
+  id          String    @id
+  interfaceId String
+  name        String
+  position    Int
+  /// PageContent in packages/shared
+  draft       Json
+  /// The version that others see
+  published   Json?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  interface   Interface @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
+
+  @@index([interfaceId])
+  @@map("page")
 }
 
 enum ApiAccess {

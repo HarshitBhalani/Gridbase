@@ -1,22 +1,19 @@
 import {
   ForbiddenException,
-  HttpException,
   Inject,
   Injectable,
   NotFoundException,
   UnauthorizedException,
-  type CallHandler,
   type CanActivate,
   type ExecutionContext,
-  type NestInterceptor,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
-import { finalize, type Observable } from 'rxjs';
+import { ConcurrencyInterceptor, tooMany } from '../common/limits.js';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ApiKeysService, startOfDay, type KeyInUse } from './api-keys.service.js';
-import { RateLimiter } from './rate-limiter.js';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { RequestLog } from './request-log.js';
 
 /** Marks a route that a read-only key may use. Without it, a route needs write access. */
@@ -25,8 +22,6 @@ export const ReadAccess = Reflector.createDecorator<true>();
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
-/** Keeps one workspace from taking all database connections with slow searches. */
-const MAX_AT_ONCE = 4;
 /** What proxies report when the client went away before the answer. */
 const CLIENT_CLOSED = 499;
 
@@ -110,30 +105,7 @@ export class ApiKeyGuard implements CanActivate {
   }
 }
 
-/** Limits how many requests of a workspace run at the same time, until each one is really done. */
 @Injectable()
-export class ConcurrencyInterceptor implements NestInterceptor {
-  private readonly running = new Map<string, number>();
-
-  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const { workspaceId } = context.switchToHttp().getRequest<ApiRequest>().apiKey;
-    const count = this.running.get(workspaceId) ?? 0;
-    if (count >= MAX_AT_ONCE) {
-      const response = context.switchToHttp().getResponse<Response>();
-      throw tooMany(response, 1, `Send up to ${MAX_AT_ONCE} requests at the same time`);
-    }
-    this.running.set(workspaceId, count + 1);
-    return next.handle().pipe(
-      finalize(() => {
-        const left = this.running.get(workspaceId)! - 1;
-        if (left > 0) this.running.set(workspaceId, left);
-        else this.running.delete(workspaceId);
-      }),
-    );
-  }
-}
-
-function tooMany(response: Response, retryAfter: number, message: string) {
-  response.set('Retry-After', String(retryAfter));
-  return new HttpException({ statusCode: 429, message, error: 'Too Many Requests' }, 429);
+export class WorkspaceConcurrency extends ConcurrencyInterceptor {
+  protected override ownerOf = (request: Request) => (request as ApiRequest).apiKey.workspaceId;
 }

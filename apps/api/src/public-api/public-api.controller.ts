@@ -30,7 +30,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { RecordsService } from '../tables/records.service.js';
 import { fieldSelect, toField } from '../tables/field-values.js';
 import { TablesService } from '../tables/tables.service.js';
-import { ApiKeyGuard, ConcurrencyInterceptor, ReadAccess } from './api-key.guard.js';
+import { ApiKeyGuard, WorkspaceConcurrency, ReadAccess } from './api-key.guard.js';
 import { FieldNames } from './field-names.js';
 import {
   answers,
@@ -58,7 +58,7 @@ const TableId = () => Param('tableId', { schema: idParam });
 // No login: the guard checks the API key instead.
 @AllowAnonymous()
 @UseGuards(ApiKeyGuard)
-@UseInterceptors(ConcurrencyInterceptor)
+@UseInterceptors(WorkspaceConcurrency)
 @Controller('v1/bases/:baseId')
 export class PublicApiController {
   constructor(

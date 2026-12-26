@@ -350,3 +350,169 @@ export interface ApiActivity {
   /** The latest requests to this base, newest first. */
   requests: ApiRequestLog[];
 }
+
+/** How many of the twelve columns of a page an element takes. */
+export const ELEMENT_WIDTHS = [3, 4, 6, 8, 9, 12] as const;
+export type ElementWidth = (typeof ELEMENT_WIDTHS)[number];
+export const ELEMENT_HEIGHTS = ['short', 'medium', 'tall'] as const;
+export type ElementHeight = (typeof ELEMENT_HEIGHTS)[number];
+/** All but "count" need a NUMBER field. */
+export const CALCULATIONS = ['count', 'sum', 'average', 'min', 'max'] as const;
+export type Calculation = (typeof CALCULATIONS)[number];
+export const CHART_SHAPES = ['column', 'bar', 'line', 'donut'] as const;
+export type ChartShape = (typeof CHART_SHAPES)[number];
+export const DATE_INTERVALS = ['day', 'month', 'year'] as const;
+export type DateInterval = (typeof DATE_INTERVALS)[number];
+export const MAX_INTERFACES = 50;
+export const MAX_PAGES = 50;
+export const MAX_ELEMENTS = 40;
+export const MAX_PAGE_TEXT = 5000;
+/** A chart with more groups than this shows only some of them. */
+export const MAX_CHART_GROUPS = 50;
+export const RECORDS_PER_ELEMENT = 50;
+
+const onPage = {
+  id: idParam,
+  title: z
+    .string()
+    .trim()
+    .max(NAME_MAX_LENGTH)
+    .regex(/^\P{Cc}*$/u, 'Remove line breaks'),
+  width: z.literal([...ELEMENT_WIDTHS]),
+};
+const fromTable = {
+  tableId: idParam,
+  /** Which records count. An element that filters by a deleted field shows nothing. */
+  filter: recordViewInput.shape.filter,
+};
+const calculated = { calculation: z.enum(CALCULATIONS), fieldId: idParam.optional() };
+const height = z.enum(ELEMENT_HEIGHTS);
+
+const pageElement = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('number'), ...onPage, ...fromTable, ...calculated }),
+  z.strictObject({
+    type: z.literal('chart'),
+    ...onPage,
+    ...fromTable,
+    ...calculated,
+    height,
+    shape: z.enum(CHART_SHAPES),
+    groupBy: idParam,
+    /** For grouping by a DATE field. */
+    interval: z.enum(DATE_INTERVALS),
+  }),
+  z.strictObject({
+    type: z.enum(['grid', 'list']),
+    ...onPage,
+    ...fromTable,
+    height,
+    sort: recordViewInput.shape.sort,
+    /** The shown fields, by name of their IDs: a field that is added later is not shown. */
+    fields: z.array(idParam).max(MAX_FIELDS),
+    /** Lets members change records on the published page. Visitors with the link never can. */
+    editable: z.boolean(),
+  }),
+  z.strictObject({
+    type: z.literal('text'),
+    ...onPage,
+    text: z.string().max(MAX_PAGE_TEXT),
+  }),
+]);
+export type PageElement = z.infer<typeof pageElement>;
+export type ElementType = PageElement['type'];
+export type ElementOf<T extends ElementType> = Extract<PageElement, { type: T }>;
+
+const pageContent = z.strictObject({
+  elements: z
+    .array(pageElement)
+    .max(MAX_ELEMENTS)
+    .refine(
+      (elements) => new Set(elements.map(({ id }) => id)).size === elements.length,
+      'Each element needs its own ID',
+    ),
+});
+export type PageContent = z.infer<typeof pageContent>;
+
+export const createPageInput = z.strictObject({ name, content: pageContent.optional() });
+export type CreatePageInput = z.infer<typeof createPageInput>;
+export const updatePageInput = z
+  .strictObject({ name: name.optional(), draft: pageContent.optional() })
+  .refine((page) => Object.values(page).some((value) => value !== undefined), 'Nothing to change');
+export type UpdatePageInput = z.infer<typeof updatePageInput>;
+export const pageOrderInput = z.strictObject({ pageIds: z.array(idParam).max(MAX_PAGES) });
+export type PageOrderInput = z.infer<typeof pageOrderInput>;
+export const shareInput = z.strictObject({ shared: z.boolean() });
+export type ShareInput = z.infer<typeof shareInput>;
+
+export interface PageSummary {
+  id: string;
+  name: string;
+}
+
+export interface InterfaceSummary {
+  id: string;
+  name: string;
+  /** Part of the public link. Null while there is none. */
+  shareToken: string | null;
+  pages: PageSummary[];
+}
+
+export interface PageDetail extends PageSummary {
+  interfaceId: string;
+  baseId: string;
+  draft: PageContent;
+  publishedAt: string | null;
+  /** Whether the draft differs from what is published. */
+  changed: boolean;
+}
+
+export const elementDataInput = z.strictObject({
+  element: pageElement,
+  cursor: listRecordsQuery.shape.cursor,
+});
+export type ElementDataInput = z.infer<typeof elementDataInput>;
+
+export interface ChartGroup {
+  /** Null for records without a value. */
+  label: string | null;
+  value: number | null;
+}
+
+export type ElementData =
+  | { kind: 'number'; value: number | null }
+  | { kind: 'chart'; groups: ChartGroup[]; more: boolean }
+  | { kind: 'records'; fields: Field[]; page: RecordPage }
+  /** Something this element needs was deleted, or does not fit. */
+  | { kind: 'broken'; reason: string };
+
+/** What a visitor gets to know about an element. Filters and hidden fields stay on the server. */
+export type ViewElement =
+  | { type: 'number'; id: string; title: string; width: ElementWidth; data: ElementData }
+  | {
+      type: 'chart';
+      id: string;
+      title: string;
+      width: ElementWidth;
+      height: ElementHeight;
+      shape: ChartShape;
+      data: ElementData;
+    }
+  | {
+      type: 'grid' | 'list';
+      id: string;
+      title: string;
+      width: ElementWidth;
+      height: ElementHeight;
+      /** Only set for members who may change the records. */
+      editIn: string | null;
+      data: ElementData;
+    }
+  | { type: 'text'; id: string; title: string; width: ElementWidth; text: string };
+
+/** The published pages of an interface, and the content of the open one. */
+export interface InterfaceView {
+  id: string;
+  name: string;
+  pages: PageSummary[];
+  page: (PageSummary & { elements: ViewElement[] }) | null;
+}

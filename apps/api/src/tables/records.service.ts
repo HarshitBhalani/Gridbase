@@ -191,7 +191,7 @@ async function lockRecords(db: Transaction<DataDatabase>, tableId: string, ids: 
   return rows.map(({ id }) => id);
 }
 
-const asTable = (tableId: string) => tableId as `tbl_${string}`;
+export const asTable = (tableId: string) => tableId as `tbl_${string}`;
 
 /** Dates are read as text: the driver would turn them into a moment in the server's time zone. */
 function columns(fields: Field[]) {
@@ -224,7 +224,7 @@ const UNDEFINED_COLUMN = '42703';
 const QUERY_CANCELED = '57014';
 
 /** Reads do not lock, so a field can be deleted between reading the fields and the records. */
-function reportFailedRead(error: unknown): never {
+export function reportFailedRead(error: unknown): never {
   const code = (error as { code?: string }).code;
   if (code === UNDEFINED_TABLE || code === UNDEFINED_COLUMN) {
     throw new ConflictException('The table was just changed. Load it again.');
