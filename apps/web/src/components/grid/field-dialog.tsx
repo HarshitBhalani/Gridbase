@@ -21,6 +21,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { useSettings } from '@/lib/settings';
 
 export const typeLabels: Record<FieldType, string> = {
   TEXT: 'Text',
@@ -28,6 +29,7 @@ export const typeLabels: Record<FieldType, string> = {
   DATE: 'Date',
   CHECKBOX: 'Checkbox',
   SELECT: 'Select',
+  FILES: 'Files',
 };
 
 export interface FieldFormValue {
@@ -65,6 +67,7 @@ function FieldForm({
   onDone,
 }: Pick<FieldDialogProps, 'field' | 'onSubmit'> & { onDone: () => void }) {
   const id = useId();
+  const hasStorage = Boolean(useSettings()?.maxFileBytes);
   const [type, setType] = useState<FieldType>(field?.type ?? 'TEXT');
   const [choices, setChoices] = useState<ChoiceRow[]>(
     () => field?.choices.map((choice) => ({ ...choice, key: choice.id })) ?? [],
@@ -105,7 +108,7 @@ function FieldForm({
             value={type}
             onChange={(event) => setType(event.target.value as FieldType)}
           >
-            {FIELD_TYPES.map((value) => (
+            {FIELD_TYPES.filter((value) => value !== 'FILES' || hasStorage).map((value) => (
               <option key={value} value={value}>
                 {typeLabels[value]}
               </option>

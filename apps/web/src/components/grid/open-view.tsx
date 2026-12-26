@@ -119,6 +119,7 @@ export function OpenedRecord({ view, records, onMove, onClose }: OpenedRecordPro
   return (
     <RecordPanel
       record={record}
+      tableId={table.id}
       // Hidden fields too: this is the place to see all of a record.
       fields={table.fields}
       onClose={close}

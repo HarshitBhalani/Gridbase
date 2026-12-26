@@ -1,4 +1,10 @@
-import { MAX_SEARCH_LENGTH, ROW_HEIGHTS, type Field, type ViewLayout } from '@gridbase/shared';
+import {
+  canSort,
+  MAX_SEARCH_LENGTH,
+  ROW_HEIGHTS,
+  type Field,
+  type ViewLayout,
+} from '@gridbase/shared';
 import {
   ArrowUpDown,
   CalendarDays,
@@ -138,7 +144,7 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
             <label className="flex flex-col gap-1.5">
               Group records by
               <FieldSelect
-                fields={fields}
+                fields={fields.filter(({ type }) => canSort(type))}
                 value={layout.groupBy}
                 onChange={(groupBy) => setLayout({ groupBy })}
               />

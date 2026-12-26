@@ -263,7 +263,9 @@ function Questions({ fields, questions, onChange }: QuestionsProps) {
   });
   // From here on, without those whose field is gone.
   const list = known.map(({ question }) => question);
-  const left = fields.filter(({ id }) => !list.some(({ fieldId }) => fieldId === id));
+  const left = fields.filter(
+    ({ id, type }) => type !== 'FILES' && !list.some(({ fieldId }) => fieldId === id),
+  );
 
   function move(index: number, by: number) {
     const moved = list[index]!;

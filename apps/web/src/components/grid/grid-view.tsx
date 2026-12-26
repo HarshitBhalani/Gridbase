@@ -49,6 +49,7 @@ const expected = {
   DATE: 'a date like 2026-12-31',
   CHECKBOX: 'yes or no',
   SELECT: 'one of the choices',
+  FILES: 'files',
 };
 
 /** The record is remembered, because it can move while it is being edited. */
@@ -189,6 +190,8 @@ export function GridView({ view, editing, setEditing, runHistory }: GridViewProp
     const value = record.values[field.id] ?? null;
     if (field.type === 'CHECKBOX') {
       setActiveCell(value !== true);
+    } else if (field.type === 'FILES') {
+      setOpenedId(record.id);
     } else if (field.type === 'TEXT' || field.type === 'NUMBER') {
       input.value = formatCell(field, value);
       input.setSelectionRange(input.value.length, input.value.length);
@@ -211,7 +214,7 @@ export function GridView({ view, editing, setEditing, runHistory }: GridViewProp
 
   function onInput() {
     if (editing || !field || !record || !inputRef.current) return;
-    if (field.type === 'SELECT' || field.type === 'CHECKBOX') {
+    if (field.type === 'SELECT' || field.type === 'CHECKBOX' || field.type === 'FILES') {
       inputRef.current.value = '';
       if (field.type === 'SELECT') setEditing({ kind: 'picker', recordId: record.id });
     } else {

@@ -112,6 +112,7 @@ export function OpenRecord({ opened, onOpen }: OpenRecordProps) {
   return (
     <RecordPanel
       record={record}
+      tableId={editIn ?? undefined}
       fields={fields}
       onClose={() => {
         save.reset();

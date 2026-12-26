@@ -1,4 +1,5 @@
 import {
+  canSort,
   ELEMENT_HEIGHTS,
   ELEMENT_WIDTHS,
   CHART_SHAPES,
@@ -217,7 +218,7 @@ function ChartSettings({
         {(id) => (
           <FieldChoice
             id={id}
-            fields={fields}
+            fields={fields.filter(({ type }) => canSort(type))}
             value={element.groupBy}
             onChange={(groupBy) => onChange({ ...element, groupBy })}
           />

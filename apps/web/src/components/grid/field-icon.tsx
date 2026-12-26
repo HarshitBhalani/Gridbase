@@ -1,5 +1,5 @@
 import type { FieldType } from '@gridbase/shared';
-import { Calendar, CircleChevronDown, Hash, SquareCheck, Type } from 'lucide-react';
+import { Calendar, CircleChevronDown, Hash, Paperclip, SquareCheck, Type } from 'lucide-react';
 
 const icons = {
   TEXT: Type,
@@ -7,6 +7,7 @@ const icons = {
   DATE: Calendar,
   CHECKBOX: SquareCheck,
   SELECT: CircleChevronDown,
+  FILES: Paperclip,
 };
 
 export function FieldIcon({ type }: { type: FieldType }) {

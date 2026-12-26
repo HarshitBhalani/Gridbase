@@ -1,5 +1,7 @@
 import {
   type AnswerInput,
+  type Attachment,
+  type ServerSettings,
   type CreateFormInput,
   type FormDetail,
   type InviteSummary,
@@ -52,10 +54,14 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const isFile = body instanceof File;
   const response = await fetch(`/api/${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers:
+      body === undefined
+        ? undefined
+        : { 'Content-Type': isFile ? 'application/octet-stream' : 'application/json' },
+    body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
   });
   if (!response.ok) {
     const error: { message?: string | string[] } | null = await response.json().catch(() => null);
@@ -100,6 +106,13 @@ export const api = {
     request<ElementData>(
       'GET',
       `${path}/${encodeURIComponent(pageId)}/${encodeURIComponent(elementId)}?cursor=${encodeURIComponent(cursor)}`,
+    ),
+  getSettings: () => request<ServerSettings>('GET', 'settings'),
+  uploadFile: (tableId: string, file: File) =>
+    request<Attachment>(
+      'POST',
+      `${at('tables', tableId)}/files?name=${encodeURIComponent(file.name)}`,
+      file,
     ),
   listForms: (baseId: string) => request<FormDetail[]>('GET', `${at('bases', baseId)}/forms`),
   createForm: (form: CreateFormInput) => request<FormDetail>('POST', 'forms', form),

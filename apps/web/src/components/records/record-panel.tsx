@@ -12,6 +12,7 @@ import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { FieldIcon } from '@/components/grid/field-icon';
 import { CellContent } from '@/components/grid/grid-row';
+import { FileList, FilesInput, filesOf } from './files';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -20,6 +21,8 @@ import { NativeSelect } from '@/components/ui/native-select';
 interface RecordPanelProps {
   /** Closed while there is none. */
   record: TableRecord | undefined;
+  /** Needed to change files. */
+  tableId?: string;
   fields: Field[];
   onClose: () => void;
   /** Without it, the record can only be read. */
@@ -34,6 +37,7 @@ interface RecordPanelProps {
 /** One record with all its fields below each other, at the side of the page. */
 export function RecordPanel({
   record,
+  tableId,
   fields,
   onClose,
   onChange,
@@ -92,6 +96,7 @@ export function RecordPanel({
               <RecordField
                 key={`${record.id} ${field.id}`}
                 field={field}
+                tableId={tableId}
                 value={record.values[field.id] ?? null}
                 onChange={onChange && ((value) => onChange(field, value))}
               />
@@ -104,11 +109,12 @@ export function RecordPanel({
 
 interface RecordFieldProps {
   field: Field;
+  tableId?: string;
   value: CellValue;
   onChange: ((value: CellValue) => void) | undefined;
 }
 
-function RecordField({ field, value, onChange }: RecordFieldProps) {
+function RecordField({ field, tableId, value, onChange }: RecordFieldProps) {
   const id = useId();
   const label = (
     <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -121,7 +127,13 @@ function RecordField({ field, value, onChange }: RecordFieldProps) {
     return (
       <div className="flex flex-col items-start gap-1.5">
         {label}
-        {empty ? '–' : <CellContent field={field} value={value} lines={1000} />}
+        {empty ? (
+          '–'
+        ) : field.type === 'FILES' ? (
+          <FileList files={filesOf(value)} />
+        ) : (
+          <CellContent field={field} value={value} lines={1000} />
+        )}
       </div>
     );
   }
@@ -149,6 +161,8 @@ function RecordField({ field, value, onChange }: RecordFieldProps) {
             </option>
           ))}
         </NativeSelect>
+      ) : field.type === 'FILES' ? (
+        tableId && <FilesInput id={id} tableId={tableId} value={value} onChange={onChange} />
       ) : (
         <TypedInput key={String(value)} id={id} field={field} value={value} onChange={onChange} />
       )}
@@ -158,7 +172,7 @@ function RecordField({ field, value, onChange }: RecordFieldProps) {
 
 const problems = { NUMBER: 'Enter a number.', DATE: 'Enter a full date.' };
 
-interface TypedInputProps extends RecordFieldProps {
+interface TypedInputProps extends Omit<RecordFieldProps, 'tableId'> {
   id: string;
   onChange: (value: CellValue) => void;
 }

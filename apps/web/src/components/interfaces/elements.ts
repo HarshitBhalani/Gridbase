@@ -1,3 +1,4 @@
+import { canSort } from '@gridbase/shared';
 import type {
   Calculation,
   ChartShape,
@@ -94,7 +95,7 @@ export function newElement(type: Exclude<ElementType, 'text'>, table: TableDetai
       const by =
         fields.find((field) => field.type === 'SELECT') ??
         fields.find((field) => field.type === 'DATE') ??
-        fields[0];
+        fields.find((field) => canSort(field.type));
       return {
         type,
         ...source,

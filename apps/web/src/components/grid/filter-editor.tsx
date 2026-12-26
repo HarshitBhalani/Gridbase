@@ -1,4 +1,5 @@
 import {
+  canSort,
   FILTER_OPERATORS,
   MAX_CONDITIONS,
   MAX_SORTS,
@@ -99,7 +100,9 @@ interface SortEditorProps {
 export function SortEditor({ fields, sort: all, onChange: setSort }: SortEditorProps) {
   const byId = new Map(fields.map((field) => [field.id, field]));
   const sort = all.filter(({ fieldId }) => byId.has(fieldId));
-  const unsorted = fields.filter(({ id }) => !sort.some(({ fieldId }) => fieldId === id));
+  const unsorted = fields.filter(
+    ({ id, type }) => canSort(type) && !sort.some(({ fieldId }) => fieldId === id),
+  );
   return (
     <>
       {sort.length === 0 && (

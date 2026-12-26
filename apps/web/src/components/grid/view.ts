@@ -3,7 +3,6 @@ import {
   MAX_SORTS,
   needsValue,
   parseCell,
-  type CellValue,
   type Field,
   type FieldType,
   type FilterCondition,
@@ -50,7 +49,7 @@ export function newCondition(field: Field): DraftCondition {
 }
 
 /** Undefined when the text does not fit the field, null when there is none. */
-export function conditionValue(field: Field, text: string): CellValue | undefined {
+export function conditionValue(field: Field, text: string): ReturnType<typeof parseCell> {
   if (field.type !== 'SELECT') return parseCell(field, text);
   return field.choices.some(({ id }) => id === text) ? text : null;
 }

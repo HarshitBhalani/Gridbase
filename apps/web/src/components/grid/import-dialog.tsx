@@ -89,7 +89,7 @@ function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: 
       if (csv.rows.length > MAX_ROWS) {
         throw new Error(`Import up to ${MAX_ROWS.toLocaleString()} rows at a time.`);
       }
-      setColumns(toColumns(csv, table.fields));
+      setColumns(toColumns(csv, targetsIn(table.fields)));
     } catch (reason) {
       setError(messageOf(reason));
     }
@@ -213,7 +213,7 @@ function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: 
                 <ColumnRow
                   key={index}
                   column={column}
-                  fields={table.fields}
+                  fields={targetsIn(table.fields)}
                   disabled={busy}
                   onChange={(changes) => change(index, changes)}
                 />
@@ -298,7 +298,7 @@ function ColumnRow({ column, fields, disabled, onChange }: ColumnRowProps) {
         >
           <option value="">Leave out</option>
           <optgroup label="New field">
-            {FIELD_TYPES.map((item) => (
+            {FIELD_TYPES.filter((item) => item !== 'FILES').map((item) => (
               <option key={item} value={`new:${item}`}>
                 New {typeLabels[item].toLowerCase()} field
               </option>
@@ -330,6 +330,9 @@ function ColumnRow({ column, fields, disabled, onChange }: ColumnRowProps) {
     </tr>
   );
 }
+
+/** A CSV file cannot contain other files. */
+const targetsIn = (fields: Field[]) => fields.filter(({ type }) => type !== 'FILES');
 
 function toColumns({ columns, rows }: CsvFile, fields: Field[]): Column[] {
   const preferDayFirst = navigator.language !== 'en-US';

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
@@ -34,6 +35,7 @@ export default defineConfig({
         NODE_ENV: 'production',
         // Whatever .env says: the tests need accounts.
         ALLOW_SIGN_UP: 'true',
+        FILES_DIR: join(tmpdir(), 'gridbase-browser-files'),
       },
     },
     { command: 'pnpm start', url: 'http://localhost:3000/login' },

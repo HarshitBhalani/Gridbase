@@ -1,6 +1,7 @@
 import { formatCell, type CellValue, type Field, type TableRecord } from '@gridbase/shared';
 import { Check, Maximize2 } from 'lucide-react';
 import { memo, type CSSProperties } from 'react';
+import { FileChips } from '@/components/records/files';
 import { tintAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
 
@@ -119,6 +120,7 @@ export function CellContent({ field, value, lines = 1 }: CellContentProps) {
       </span>
     );
   }
+  if (Array.isArray(value)) return <FileChips files={value} />;
   const text = formatCell(field, value);
   if (field.type === 'SELECT') {
     const choice = field.choices.findIndex(({ id }) => id === value);

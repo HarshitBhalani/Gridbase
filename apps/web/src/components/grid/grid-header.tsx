@@ -1,4 +1,4 @@
-import { MAX_FIELD_WIDTH, MIN_FIELD_WIDTH, type Field } from '@gridbase/shared';
+import { canSort, MAX_FIELD_WIDTH, MIN_FIELD_WIDTH, type Field } from '@gridbase/shared';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import { useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ItemMenu } from '@/components/item-menu';
@@ -144,15 +144,19 @@ export function GridHeader({
               />
             )}
             actions={[
-              {
-                label: 'Sort ascending',
-                onSelect: () => onSort({ fieldId: field.id, direction: 'asc' }),
-              },
-              {
-                label: 'Sort descending',
-                onSelect: () => onSort({ fieldId: field.id, direction: 'desc' }),
-              },
-              { label: 'Group by this field', onSelect: () => onGroup(field) },
+              ...(canSort(field.type)
+                ? [
+                    {
+                      label: 'Sort ascending',
+                      onSelect: () => onSort({ fieldId: field.id, direction: 'asc' }),
+                    },
+                    {
+                      label: 'Sort descending',
+                      onSelect: () => onSort({ fieldId: field.id, direction: 'desc' }),
+                    },
+                    { label: 'Group by this field', onSelect: () => onGroup(field) },
+                  ]
+                : []),
               { label: 'Hide field', disabled: index === 0, onSelect: () => onHide(field) },
               {
                 label: 'Move left',
