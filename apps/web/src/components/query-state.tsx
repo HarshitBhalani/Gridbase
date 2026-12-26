@@ -20,21 +20,24 @@ export function QueryState<T>({
       </p>
     );
   }
-  const notFound = query.error instanceof ApiError && query.error.status === 404;
+  if (query.error instanceof ApiError && query.error.status === 404) return <NotFound />;
   return (
     <div role="alert" className="flex flex-col items-start gap-3 p-6">
-      <p>
-        {notFound ? 'This page does not exist, or you do not have access.' : query.error?.message}
-      </p>
-      {notFound ? (
-        <Link href="/app" className="underline underline-offset-4">
-          Go to your workspaces
-        </Link>
-      ) : (
-        <Button variant="outline" onClick={() => query.refetch()}>
-          Try again
-        </Button>
-      )}
+      <p>{query.error?.message}</p>
+      <Button variant="outline" onClick={() => query.refetch()}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+export function NotFound() {
+  return (
+    <div role="alert" className="flex flex-col items-start gap-3 p-6">
+      <p>This page does not exist, or you do not have access.</p>
+      <Link href="/app" className="underline underline-offset-4">
+        Go to your bases
+      </Link>
     </div>
   );
 }

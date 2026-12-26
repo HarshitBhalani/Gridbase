@@ -8,13 +8,18 @@ import {
   toDelimited,
   type CellValue,
   type Field,
+  type SavedView,
+  type TableRecord,
   type TableWithViews,
+  type ViewLayout,
 } from '@gridbase/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Menu, Plus, Redo2, Table2, Trash2, Undo2 } from 'lucide-react';
 import {
+  Fragment,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,17 +31,19 @@ import {
 import { QueryState } from '@/components/query-state';
 import { Button } from '@/components/ui/button';
 import { type RecordValues } from '@/lib/api';
+import { barAt } from '@/lib/tints';
+import { useSidebar } from '@/lib/use-sidebar';
 import { cn } from '@/lib/utils';
 import { CsvMenu } from './csv-menu';
 import { ADD_FIELD_WIDTH, GridHeader } from './grid-header';
-import { GridRow, GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
+import { CellContent, GridRow, GROUP_HEIGHT, GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
 import { PickerEditor } from './picker-editor';
 import { clamp, moveBy, single, toRange, type Position, type Selection } from './selection';
 import { recordsQuery, TableEditor, type Change, type RecordPages } from './table-editor';
 import { useFields } from './use-fields';
-import { toDraft, toView, useSettled, type ViewDraft } from './view';
+import { ROW_PIXELS, toDraft, toLayout, toQuery, useSettled, type ViewDraft } from './view';
 import { ViewControls } from './view-controls';
-import { ViewTabs } from './view-tabs';
+import { useViews, ViewChanges, ViewSidebar } from './views';
 
 const MAX_PASTE_ROWS = 5_000;
 /** Load the next page when this many rows are left below. */
@@ -52,16 +59,22 @@ const expected = {
   SELECT: 'one of the choices',
 };
 
-export function Grid({ table, viewId }: { table: TableWithViews; viewId: string | undefined }) {
+interface GridProps {
+  table: TableWithViews;
+  viewId: string | undefined;
+  importNow: boolean;
+}
+
+export function Grid({ table, viewId, importNow }: GridProps) {
   const saved = table.views.find(({ id }) => id === viewId);
-  const [draft, setDraft] = useState(() => toDraft(saved?.view));
+  const [draft, setDraft] = useState(() => toDraft(saved));
   const [opened, setOpened] = useState(saved?.id);
   if (opened !== saved?.id) {
     setOpened(saved?.id);
-    setDraft(toDraft(saved?.view));
+    setDraft(toDraft(saved));
   }
   const [editing, setEditing] = useState<Editing>();
-  const wanted = useSettled(JSON.stringify(toView(draft, table.fields)), TYPING_PAUSE);
+  const wanted = useSettled(JSON.stringify(toQuery(draft, table.fields)), TYPING_PAUSE);
   const [shown, setShown] = useState(wanted);
   const query = useInfiniteQuery(recordsQuery(table.id, shown));
   // The records on screen stay, and can be edited, until the new ones are there.
@@ -69,21 +82,19 @@ export function Grid({ table, viewId }: { table: TableWithViews; viewId: string 
   if (wanted !== shown && next.data && !editing) setShown(wanted);
 
   return (
-    <>
-      <ViewTabs table={table} active={saved} draft={draft} onReset={setDraft} />
-      <QueryState query={query}>
-        {() => (
-          <LoadedGrid
-            table={table}
-            query={query}
-            next={next}
-            view={{ draft, setDraft, wanted, shown }}
-            editing={editing}
-            setEditing={setEditing}
-          />
-        )}
-      </QueryState>
-    </>
+    <QueryState query={query}>
+      {() => (
+        <LoadedGrid
+          table={table}
+          query={query}
+          next={next}
+          view={{ saved, draft, setDraft, wanted, shown }}
+          editing={editing}
+          setEditing={setEditing}
+          importNow={importNow}
+        />
+      )}
+    </QueryState>
   );
 }
 
@@ -104,6 +115,7 @@ interface LoadedGridProps {
   };
   next: { isFetching: boolean; error: Error | null };
   view: {
+    saved: SavedView | undefined;
     draft: ViewDraft;
     setDraft: (draft: ViewDraft) => void;
     wanted: string;
@@ -111,9 +123,10 @@ interface LoadedGridProps {
   };
   editing: Editing | undefined;
   setEditing: (editing: Editing | undefined) => void;
+  importNow: boolean;
 }
 
-function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGridProps) {
+function LoadedGrid({ table, query, next, view, editing, setEditing, importNow }: LoadedGridProps) {
   const queryClient = useQueryClient();
   const [editor] = useState(() => new TableEditor(queryClient, table.id, view.shown));
   const status = useSyncExternalStore(editor.subscribe, editor.getState, editor.getState);
@@ -121,13 +134,29 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
   const fieldActions = useFields(table, editor, setNotice);
 
   const [preview, setPreview] = useState<{ id: string; width: number }>();
-  const fields = preview
-    ? table.fields.map((field) =>
-        field.id === preview.id ? { ...field, width: preview.width } : field,
-      )
-    : table.fields;
+  const layout = toLayout(view.draft, table.fields);
+  const fields = table.fields
+    .filter(({ id }) => !layout.hidden?.includes(id))
+    .map((field) => (field.id === preview?.id ? { ...field, width: preview.width } : field));
   const pages = query.data?.pages;
   const records = useMemo(() => pages?.flatMap((page) => page.records) ?? [], [pages]);
+
+  const rowHeight = ROW_PIXELS[layout.rowHeight ?? 'short'];
+  const groupField = table.fields.find(({ id }) => id === layout.groupBy);
+  const colorField = table.fields.find(({ id }) => id === layout.colorBy);
+  const groups = useMemo(() => countGroups(records, groupField), [records, groupField]);
+  /** Whether a group heading stands above this record. */
+  const startsGroup = (row: number) => groups !== undefined && groups[row] !== groups[row - 1];
+  const topOf = (row: number) => row * rowHeight + (groups?.[row] ?? 0) * GROUP_HEIGHT;
+  const rowsHeight = records.length * rowHeight + (groups?.at(-1) ?? 0) * GROUP_HEIGHT;
+
+  const views = useViews({
+    table,
+    active: view.saved,
+    draft: view.draft,
+    onReset: view.setDraft,
+  });
+  const sidebar = useSidebar();
 
   const [selection, setSelection] = useState<Selection>(single({ row: 0, col: 0 }));
   const [focused, setFocused] = useState(false);
@@ -170,9 +199,10 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
   const virtualizer = useVirtualizer({
     count: records.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: (row) => rowHeight + (startsGroup(row) ? GROUP_HEIGHT : 0),
     overscan: 10,
   });
+  useLayoutEffect(() => virtualizer.measure(), [virtualizer, rowHeight, groups]);
   const visibleRows = virtualizer.getVirtualItems();
 
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
@@ -203,10 +233,11 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
     setSelection(next);
     const element = scrollRef.current;
     if (!element) return;
-    const top = next.end.row * ROW_HEIGHT;
-    const viewHeight = element.clientHeight - 2 * ROW_HEIGHT;
-    if (top < element.scrollTop) element.scrollTop = top;
-    else if (top > element.scrollTop + viewHeight) element.scrollTop = top - viewHeight;
+    const top = topOf(next.end.row);
+    const viewHeight = element.clientHeight - ROW_HEIGHT - rowHeight;
+    if (top < element.scrollTop) {
+      element.scrollTop = top - (startsGroup(next.end.row) ? GROUP_HEIGHT : 0);
+    } else if (top > element.scrollTop + viewHeight) element.scrollTop = top - viewHeight;
     const left = leftOf(next.end.col);
     const right = left + (fields[next.end.col]?.width ?? 0);
     if (left - GUTTER_WIDTH < element.scrollLeft) element.scrollLeft = left - GUTTER_WIDTH;
@@ -332,7 +363,7 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
     else if (key === 'tab' && event.shiftKey && active.col > 0) {
       select(single({ row: active.row, col: active.col - 1 }));
     } else {
-      const page = Math.floor((scrollRef.current?.clientHeight ?? 0) / ROW_HEIGHT) - 2;
+      const page = Math.floor((scrollRef.current?.clientHeight ?? 0) / rowHeight) - 2;
       const target = moveBy(event, event.shiftKey ? end : active, {
         rows: records.length,
         cols: fields.length,
@@ -472,19 +503,29 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
   const selectedRows = hasCells ? range.bottom - range.top + 1 : 0;
   const cellLabel = field ? `${field.name}, row ${active.row + 1}` : 'Table';
   const cellStyle = {
-    top: ROW_HEIGHT + active.row * ROW_HEIGHT,
+    top: ROW_HEIGHT + topOf(active.row),
     left: leftOf(active.col),
     width: field?.width,
-    height: ROW_HEIGHT,
+    height: rowHeight,
   };
+  const setLayout = (change: ViewLayout) =>
+    view.setDraft({ ...view.draft, layout: { ...layout, ...change } });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-1.5 px-4 py-2">
-        <Button size="sm" onClick={addRecord}>
-          <Plus />
-          New record
+      <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Show or hide the views"
+          onClick={sidebar.toggle}
+        >
+          <Menu />
         </Button>
+        <span className="mr-1 flex min-w-0 items-center gap-2 px-1 text-sm font-medium">
+          <Table2 className="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
+          <span className="max-w-48 truncate">{view.saved?.name ?? 'All records'}</span>
+        </span>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -505,141 +546,244 @@ function LoadedGrid({ table, query, next, view, editing, setEditing }: LoadedGri
         >
           <Redo2 />
         </Button>
-        <Button variant="ghost" size="sm" disabled={selectedRows === 0} onClick={deleteRecords}>
-          <Trash2 />
-          {selectedRows > 1 ? `Delete ${selectedRows} records` : 'Delete record'}
-        </Button>
-        <ViewControls
-          fields={table.fields}
-          draft={view.draft}
-          onChange={view.setDraft}
-          searchRef={searchRef}
-        />
-        <CsvMenu
-          table={table}
-          view={shown}
-          editor={editor}
-          reloadTable={fieldActions.reload}
-          onNotice={setNotice}
-        />
-        {status.error || (switching && next.error) ? (
-          <p role="alert" className="text-sm text-destructive">
-            {status.error
-              ? `Not saved. ${status.error}`
-              : `The records could not be loaded. ${next.error?.message}`}
-          </p>
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            {notice ?? (status.saving ? 'Saving…' : switching && next.isFetching ? 'Loading…' : '')}
-          </p>
-        )}
-        <p className="ml-auto text-sm text-muted-foreground">
-          {total === 1 ? '1 record' : `${total.toLocaleString()} records`}
-        </p>
+        <ViewChanges views={views} />
+        <div className="flex flex-wrap items-center gap-1 lg:ml-auto">
+          <ViewControls
+            fields={table.fields}
+            draft={view.draft}
+            onChange={view.setDraft}
+            searchRef={searchRef}
+          />
+          <CsvMenu
+            table={table}
+            view={shown}
+            editor={editor}
+            reloadTable={fieldActions.reload}
+            onNotice={setNotice}
+            importNow={importNow}
+          />
+        </div>
       </div>
 
-      <div
-        ref={scrollRef}
-        role="grid"
-        aria-label={table.name}
-        aria-rowcount={total + 1}
-        aria-colcount={fields.length + 1}
-        aria-multiselectable
-        className="relative min-h-0 flex-1 overflow-auto border-t select-none"
-        onKeyDown={onKeyDown}
-        onMouseDown={onMouseDown}
-        onMouseOver={(event) => {
-          if (event.buttons === 1 && focused && !editing) selectAt(event, true);
-        }}
-        onClick={onClick}
-        onDoubleClick={(event) => {
-          const target = event.target as Element;
-          if (target.closest('[role=gridcell]') && field?.type !== 'CHECKBOX') startEditing();
-        }}
-      >
-        <div className="relative" style={{ width: totalWidth }}>
-          <GridHeader
-            fields={fields}
-            actions={fieldActions}
-            sort={view.draft.sort}
-            onSort={(sort) => view.setDraft({ ...view.draft, sort: [sort] })}
-            onResizePreview={setPreview}
-          />
-          <div role="rowgroup" className="relative" style={{ height: virtualizer.getTotalSize() }}>
-            {visibleRows.map(({ index }) => {
-              const selected = index >= range.top && index <= range.bottom;
-              return (
-                <GridRow
-                  key={records[index]!.id}
-                  record={records[index]!}
-                  index={index}
-                  fields={fields}
-                  selectedFrom={selected ? range.left : -1}
-                  selectedTo={selected ? range.right : -1}
-                  activeCol={focused && index === active.row ? active.col : -1}
-                />
-              );
-            })}
-          </div>
-          {/* Holds the keyboard focus: hidden over the active cell, visible while typing. */}
-          <textarea
-            ref={inputRef}
-            aria-label={
-              field && record && !editing
-                ? `${cellLabel}: ${formatCell(field, record.values[field.id] ?? null) || 'empty'}`
-                : cellLabel
-            }
-            rows={1}
-            maxLength={MAX_TEXT_LENGTH}
-            autoComplete="off"
-            spellCheck={false}
-            className={cn(
-              'absolute z-20 resize-none overflow-hidden bg-background px-3 py-2 text-sm outline-2 -outline-offset-2 outline-blue-600',
-              editing?.kind !== 'text' && 'pointer-events-none opacity-0',
-              field?.type === 'NUMBER' && 'text-right',
-            )}
-            style={cellStyle}
-            onInput={onInput}
-            onCopy={onCopy}
-            onCut={onCopy}
-            onPaste={onPaste}
-            onFocus={() => setFocused(true)}
-            onBlur={() => {
-              setFocused(false);
-              stopTextEditing(true);
-            }}
-          />
-          {editing?.kind === 'picker' && field && record && (
-            <PickerEditor
-              key={`${record.id} ${field.id}`}
-              field={field}
-              value={record.values[field.id] ?? null}
-              label={cellLabel}
-              style={cellStyle}
-              onClose={(value, next) => {
-                setEditing(undefined);
-                if (value !== undefined) setActiveCell(value);
-                if (next) move(next);
-                focusGrid();
-              }}
-            />
-          )}
+      <div className="relative flex min-h-0 flex-1">
+        <div {...sidebar.props}>
+          <ViewSidebar views={views} />
         </div>
-        {records.length === 0 && (
-          <p className="sticky left-0 p-6 text-sm text-muted-foreground">
-            {shown === '{}'
-              ? 'No records yet. Add the first one, paste rows from a spreadsheet, or import a CSV file.'
-              : 'No records match the search and filter.'}
-          </p>
-        )}
-        {isFetchNextPageError && (
-          <div role="alert" className="sticky left-0 flex w-fit items-center gap-3 p-4 text-sm">
-            More records could not be loaded.
-            <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>
-              Try again
-            </Button>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div
+            ref={scrollRef}
+            role="grid"
+            aria-label={table.name}
+            aria-rowcount={total + 1}
+            aria-colcount={fields.length + 1}
+            aria-multiselectable
+            className="relative min-h-0 flex-1 overflow-auto bg-muted/60 select-none"
+            onKeyDown={onKeyDown}
+            onMouseDown={onMouseDown}
+            onMouseOver={(event) => {
+              if (event.buttons === 1 && focused && !editing) selectAt(event, true);
+            }}
+            onClick={onClick}
+            onDoubleClick={(event) => {
+              const target = event.target as Element;
+              if (target.closest('[role=gridcell]') && field?.type !== 'CHECKBOX') startEditing();
+            }}
+          >
+            <div className="relative" style={{ width: totalWidth }}>
+              <GridHeader
+                fields={fields}
+                actions={{
+                  ...fieldActions,
+                  // Hidden fields keep their place between the others.
+                  move: (moved, index) =>
+                    fieldActions.move(
+                      moved,
+                      table.fields.findIndex(({ id }) => id === fields[index]?.id),
+                    ),
+                }}
+                sort={view.draft.sort}
+                onSort={(sort) => view.setDraft({ ...view.draft, sort: [sort] })}
+                onGroup={({ id }) => setLayout({ groupBy: id })}
+                onHide={({ id }) => setLayout({ hidden: [...(layout.hidden ?? []), id] })}
+                onSelectAll={() => {
+                  setSelection({ active: { row: 0, col: 0 }, end: last });
+                  focusGrid();
+                }}
+                onResizePreview={setPreview}
+              />
+              <div role="rowgroup" className="relative" style={{ height: rowsHeight }}>
+                {visibleRows.map(({ index }) => {
+                  const selected = index >= range.top && index <= range.bottom;
+                  const item = records[index]!;
+                  const color = colorField?.choices.findIndex(
+                    ({ id }) => id === item.values[colorField.id],
+                  );
+                  const row = (
+                    <GridRow
+                      key={item.id}
+                      record={item}
+                      index={index}
+                      fields={fields}
+                      selectedFrom={selected ? range.left : -1}
+                      selectedTo={selected ? range.right : -1}
+                      activeCol={focused && index === active.row ? active.col : -1}
+                      top={topOf(index)}
+                      height={rowHeight}
+                      bar={color === undefined || color < 0 ? undefined : barAt(color)}
+                    />
+                  );
+                  if (!groupField || !startsGroup(index)) return row;
+                  return (
+                    <Fragment key={item.id}>
+                      <GroupHeading
+                        field={groupField}
+                        value={item.values[groupField.id] ?? null}
+                        top={topOf(index) - GROUP_HEIGHT}
+                        width={totalWidth}
+                      />
+                      {row}
+                    </Fragment>
+                  );
+                })}
+              </div>
+              {/* Below the last loaded record there may be more to come. */}
+              {!hasNextPage && fields.length > 0 && (
+                <button
+                  type="button"
+                  aria-label="Add a record below"
+                  className="flex h-9 cursor-pointer items-center border-r border-b bg-background text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                  style={{ width: totalWidth - ADD_FIELD_WIDTH }}
+                  onClick={addRecord}
+                >
+                  <span
+                    className="sticky left-0 grid place-items-center"
+                    style={{ width: GUTTER_WIDTH }}
+                  >
+                    <Plus className="size-4" />
+                  </span>
+                </button>
+              )}
+              {/* Holds the keyboard focus: hidden over the active cell, visible while typing. */}
+              <textarea
+                ref={inputRef}
+                aria-label={
+                  field && record && !editing
+                    ? `${cellLabel}: ${formatCell(field, record.values[field.id] ?? null) || 'empty'}`
+                    : cellLabel
+                }
+                rows={1}
+                maxLength={MAX_TEXT_LENGTH}
+                autoComplete="off"
+                spellCheck={false}
+                className={cn(
+                  'absolute z-20 resize-none overflow-hidden bg-background px-3 py-2 text-sm outline-2 -outline-offset-2 outline-blue-600',
+                  editing?.kind !== 'text' && 'pointer-events-none opacity-0',
+                  field?.type === 'NUMBER' && 'text-right',
+                )}
+                style={cellStyle}
+                onInput={onInput}
+                onCopy={onCopy}
+                onCut={onCopy}
+                onPaste={onPaste}
+                onFocus={() => setFocused(true)}
+                onBlur={() => {
+                  setFocused(false);
+                  stopTextEditing(true);
+                }}
+              />
+              {editing?.kind === 'picker' && field && record && (
+                <PickerEditor
+                  key={`${record.id} ${field.id}`}
+                  field={field}
+                  value={record.values[field.id] ?? null}
+                  label={cellLabel}
+                  style={cellStyle}
+                  onClose={(value, next) => {
+                    setEditing(undefined);
+                    if (value !== undefined) setActiveCell(value);
+                    if (next) move(next);
+                    focusGrid();
+                  }}
+                />
+              )}
+            </div>
+            {records.length === 0 && (
+              <p className="sticky left-0 p-6 text-sm text-muted-foreground">
+                {shown === '{}'
+                  ? 'No records yet. Add the first one, paste rows from a spreadsheet, or import a CSV file.'
+                  : 'No records match the search and filter.'}
+              </p>
+            )}
+            {isFetchNextPageError && (
+              <div role="alert" className="sticky left-0 flex w-fit items-center gap-3 p-4 text-sm">
+                More records could not be loaded.
+                <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>
+                  Try again
+                </Button>
+              </div>
+            )}
           </div>
-        )}
+          <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 border-t px-2 py-1.5">
+            <Button size="sm" onClick={addRecord}>
+              <Plus />
+              New record
+            </Button>
+            <Button variant="ghost" size="sm" disabled={selectedRows === 0} onClick={deleteRecords}>
+              <Trash2 />
+              {selectedRows > 1 ? `Delete ${selectedRows} records` : 'Delete record'}
+            </Button>
+            {status.error || (switching && next.error) ? (
+              <p role="alert" className="text-sm text-destructive">
+                {status.error
+                  ? `Not saved. ${status.error}`
+                  : `The records could not be loaded. ${next.error?.message}`}
+              </p>
+            ) : (
+              <p role="status" className="text-sm text-muted-foreground">
+                {notice ??
+                  (status.saving ? 'Saving…' : switching && next.isFetching ? 'Loading…' : '')}
+              </p>
+            )}
+            <p className="ml-auto px-2 text-sm text-muted-foreground">
+              {total === 1 ? '1 record' : `${total.toLocaleString()} records`}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** For each record, how many groups have started up to there. */
+function countGroups(records: TableRecord[], field: Field | undefined): number[] | undefined {
+  if (!field) return undefined;
+  let count = 0;
+  let previous: CellValue | undefined;
+  return records.map(({ values }) => {
+    const value = values[field.id] ?? (field.type === 'CHECKBOX' ? false : null);
+    // Upper and lower case are sorted as one.
+    const key = typeof value === 'string' ? value.toLowerCase() : value;
+    if (key !== previous) count++;
+    previous = key;
+    return count;
+  });
+}
+
+function GroupHeading(props: { field: Field; value: CellValue; top: number; width: number }) {
+  const { field, value, top, width } = props;
+  const empty = field.type !== 'CHECKBOX' && (value === null || value === '');
+  return (
+    <div
+      role="row"
+      className="absolute left-0 flex items-end border-b bg-muted"
+      style={{ height: GROUP_HEIGHT, width, transform: `translateY(${top}px)` }}
+    >
+      <div
+        role="rowheader"
+        className="sticky left-0 flex h-9 max-w-80 items-center gap-2.5 px-3 text-sm font-medium"
+      >
+        <span className="text-xs font-normal text-muted-foreground">{field.name}</span>
+        {empty ? '(Empty)' : <CellContent field={field} value={value} />}
       </div>
     </div>
   );

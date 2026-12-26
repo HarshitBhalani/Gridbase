@@ -5,11 +5,13 @@ import {
   type ApiKeySummary,
   type BaseDetail,
   type BaseSummary,
+  type BaseUseInput,
   type CreateApiKeyInput,
   type CreatedApiKey,
   type CreateFieldInput,
   type CreateViewInput,
   type Field,
+  type HomeBase,
   type QueryRecordsInput,
   type RecordPage,
   type RecordView,
@@ -19,7 +21,6 @@ import {
   type TableWithViews,
   type UpdateFieldInput,
   type UpdateViewInput,
-  type WorkspaceDetail,
   type WorkspaceSummary,
 } from '@gridbase/shared';
 
@@ -53,7 +54,8 @@ const at = (kind: string, id: string) => `${kind}/${encodeURIComponent(id)}`;
 export const api = {
   listWorkspaces: () => request<WorkspaceSummary[]>('GET', 'workspaces'),
   createWorkspace: (name: string) => request<WorkspaceSummary>('POST', 'workspaces', { name }),
-  getWorkspace: (id: string) => request<WorkspaceDetail>('GET', at('workspaces', id)),
+  listBases: () => request<HomeBase[]>('GET', 'bases'),
+  markBase: (id: string, use: BaseUseInput) => request<void>('PUT', `${at('bases', id)}/use`, use),
   createBase: (workspaceId: string, name: string) =>
     request<BaseSummary>('POST', `${at('workspaces', workspaceId)}/bases`, { name }),
   getBase: (id: string) => request<BaseDetail>('GET', at('bases', id)),

@@ -1,5 +1,6 @@
 import {
   FILTER_OPERATORS,
+  MAX_SORTS,
   needsValue,
   parseCell,
   type CellValue,
@@ -7,6 +8,9 @@ import {
   type FilterCondition,
   type FilterOperator,
   type RecordView,
+  type RowHeight,
+  type SavedView,
+  type ViewLayout,
 } from '@gridbase/shared';
 import { useEffect, useState } from 'react';
 
@@ -25,7 +29,11 @@ export interface ViewDraft {
   match: 'all' | 'any';
   conditions: DraftCondition[];
   sort: Sort[];
+  layout: ViewLayout;
 }
+
+/** In pixels. */
+export const ROW_PIXELS: Record<RowHeight, number> = { short: 36, medium: 60, tall: 96 };
 
 export function newCondition(field: Field): DraftCondition {
   return {
@@ -60,7 +68,34 @@ export function toView(draft: ViewDraft, fields: Field[]): RecordView {
   };
 }
 
-export function toDraft({ search, filter, sort }: RecordView = {}): ViewDraft {
+/** Leaves out defaults, and fields that are gone. */
+export function toLayout({ layout }: ViewDraft, fields: Field[]): ViewLayout {
+  const known = (id: string | undefined) =>
+    fields.some((field) => field.id === id) ? id : undefined;
+  const hidden = fields.flatMap(({ id }) => (layout.hidden?.includes(id) ? [id] : []));
+  return {
+    hidden: hidden.length > 0 ? hidden : undefined,
+    rowHeight: layout.rowHeight === 'short' ? undefined : layout.rowHeight,
+    groupBy: known(layout.groupBy),
+    colorBy: known(layout.colorBy),
+  };
+}
+
+/** What to ask the server for: groups are records that are sorted by a field first. */
+export function toQuery(draft: ViewDraft, fields: Field[]): RecordView {
+  const view = toView(draft, fields);
+  const { groupBy } = toLayout(draft, fields);
+  if (!groupBy) return view;
+  const sort = view.sort ?? [];
+  const group = sort.find(({ fieldId }) => fieldId === groupBy) ?? {
+    fieldId: groupBy,
+    direction: 'asc' as const,
+  };
+  return { ...view, sort: [group, ...sort.filter((entry) => entry !== group)].slice(0, MAX_SORTS) };
+}
+
+export function toDraft(saved?: SavedView): ViewDraft {
+  const { search, filter, sort }: RecordView = saved?.view ?? {};
   return {
     search: search ?? '',
     match: filter?.match ?? 'all',
@@ -70,6 +105,7 @@ export function toDraft({ search, filter, sort }: RecordView = {}): ViewDraft {
       text: String(value ?? ''),
     })),
     sort: sort ?? [],
+    layout: saved?.layout ?? {},
   };
 }
 

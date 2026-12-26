@@ -1,0 +1,178 @@
+import type { SavedView, TableWithViews } from '@gridbase/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ListPlus, Search, Table2 } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { ItemMenu } from '@/components/item-menu';
+import { NameDialog } from '@/components/name-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { toDraft, toLayout, toView, type ViewDraft } from './view';
+
+interface UseViewsProps {
+  table: TableWithViews;
+  /** Undefined while all records are shown. */
+  active: SavedView | undefined;
+  draft: ViewDraft;
+  onReset: (draft: ViewDraft) => void;
+}
+
+/** The saved views of a table. The address names the open one, so it survives a reload. */
+export function useViews({ table, active, draft, onReset }: UseViewsProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [naming, setNaming] = useState(false);
+  const path = `/app/tables/${table.id}`;
+  const { fields } = table;
+  const view = toView(draft, fields);
+  const layout = toLayout(draft, fields);
+  const saved = toDraft(active);
+  const changed =
+    JSON.stringify([view, layout]) !==
+    JSON.stringify([toView(saved, fields), toLayout(saved, fields)]);
+
+  function setViews(change: (views: SavedView[]) => SavedView[]) {
+    queryClient.setQueryData<TableWithViews>(
+      ['table', table.id],
+      (data) => data && { ...data, views: change(data.views) },
+    );
+  }
+  const replace = (updated: SavedView) =>
+    setViews((views) => views.map((other) => (other.id === updated.id ? updated : other)));
+
+  const save = useMutation({
+    mutationFn: async (id: string) => replace(await api.updateView(id, { view, layout })),
+  });
+
+  async function create(name: string) {
+    const created = await api.createView(table.id, { name, view, layout });
+    setViews((views) => [...views, created]);
+    router.push(`${path}?view=${created.id}`);
+  }
+
+  async function remove({ id }: SavedView) {
+    await api.remove('views', id);
+    if (id === active?.id) router.replace(path);
+    setViews((views) => views.filter((other) => other.id !== id));
+  }
+
+  return {
+    table,
+    active,
+    path,
+    changed,
+    save,
+    create,
+    remove,
+    rename: async (id: string, name: string) => replace(await api.updateView(id, { name })),
+    reset: () => onReset(saved),
+    naming,
+    setNaming,
+  };
+}
+type Views = ReturnType<typeof useViews>;
+
+/** Shown while the open view differs from what is saved. */
+export function ViewChanges({ views }: { views: Views }) {
+  const { active, changed, save, reset, naming, setNaming, create } = views;
+  return (
+    <>
+      {changed && (
+        <div className="flex items-center gap-1">
+          {active && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={save.isPending}
+              onClick={() => save.mutate(active.id)}
+            >
+              Save changes
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => setNaming(true)}>
+            Save as new view
+          </Button>
+          <Button variant="ghost" size="sm" onClick={reset}>
+            Reset
+          </Button>
+        </div>
+      )}
+      {save.error && (
+        <p role="alert" className="text-sm text-destructive">
+          Not saved. {save.error.message}
+        </p>
+      )}
+      <NameDialog
+        open={naming}
+        onOpenChange={setNaming}
+        title="New view"
+        submitLabel="Save view"
+        onSubmit={create}
+      />
+    </>
+  );
+}
+
+export function ViewSidebar({ views }: { views: Views }) {
+  const { table, active, path, setNaming, rename, remove } = views;
+  const [find, setFind] = useState('');
+  const matches = (name: string) => name.toLowerCase().includes(find.trim().toLowerCase());
+
+  const link = (id: string | undefined, name: string) => (
+    <Link
+      href={id ? `${path}?view=${id}` : path}
+      aria-current={id === active?.id ? 'page' : undefined}
+      className="flex min-w-0 grow items-center gap-2.5 self-stretch rounded-md px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <Table2 className="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
+      <span className="truncate">{name}</span>
+    </Link>
+  );
+  const row = (current: boolean) =>
+    cn('flex h-9 items-center rounded-md pr-1 hover:bg-accent', current && 'bg-accent font-medium');
+
+  return (
+    <aside className="flex w-60 shrink-0 flex-col gap-1 border-r bg-background p-2">
+      <Button
+        variant="ghost"
+        className="h-9 justify-start gap-2.5 px-2 font-normal"
+        onClick={() => setNaming(true)}
+      >
+        <ListPlus />
+        Create a view
+      </Button>
+      <label className="flex h-9 items-center gap-2.5 px-2 text-muted-foreground">
+        <Search className="size-4 shrink-0" />
+        <Input
+          aria-label="Find a view"
+          placeholder="Find a view"
+          className="h-8 border-0 bg-transparent! p-0 focus-visible:ring-0"
+          value={find}
+          onChange={(event) => setFind(event.target.value)}
+        />
+      </label>
+      <nav aria-label="Views" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+        {matches('All records') && (
+          <div className={row(!active)}>{link(undefined, 'All records')}</div>
+        )}
+        {table.views
+          .filter(({ name }) => matches(name))
+          .map((item) => (
+            <div key={item.id} className={row(item.id === active?.id)}>
+              {link(item.id, item.name)}
+              <ItemMenu
+                kind="view"
+                name={item.name}
+                deleteWarning="The records stay."
+                onRename={(name) => rename(item.id, name)}
+                onDelete={() => remove(item)}
+              />
+            </div>
+          ))}
+      </nav>
+    </aside>
+  );
+}

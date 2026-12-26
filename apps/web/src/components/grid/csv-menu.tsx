@@ -25,10 +25,12 @@ interface CsvMenuProps {
   editor: TableEditor;
   reloadTable: () => Promise<unknown>;
   onNotice: (text: string) => void;
+  /** Opens the import dialog right away. */
+  importNow: boolean;
 }
 
-export function CsvMenu({ table, view, editor, reloadTable, onNotice }: CsvMenuProps) {
-  const [importing, setImporting] = useState(false);
+export function CsvMenu({ table, view, editor, reloadTable, onNotice, importNow }: CsvMenuProps) {
+  const [importing, setImporting] = useState(importNow);
   const [exporting, setExporting] = useState(false);
 
   async function exportCsv() {

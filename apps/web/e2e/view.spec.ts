@@ -182,3 +182,56 @@ test('views can be saved, opened again, changed and deleted', async ({ page }) =
   await reload(page);
   await expect(names(page)).toHaveText(['Item 10', 'item 2', 'Zebra', 'Apple']);
 });
+
+test('fields can be hidden, and records grouped, coloured and made taller', async ({ page }) => {
+  await openOrders(page);
+  const header = page.getByRole('columnheader');
+  const heading = (text: string) => page.getByRole('row', { name: text, exact: true });
+  const top = async (row: number) => (await cell(page, row, 0).boundingBox())!.y;
+  await page.getByRole('button', { name: 'Options for Price' }).click();
+  await page.getByRole('menuitem', { name: 'Hide field' }).click();
+  await expect(header).toHaveText(['', 'Name', 'Status', '']);
+
+  await page.getByRole('button', { name: 'Options for Status' }).click();
+  await page.getByRole('menuitem', { name: 'Group by this field' }).click();
+  // Choices are sorted by their place in the field. Records without one come last.
+  await expect(names(page)).toHaveText(['item 2', 'Zebra', 'Item 10', 'Apple']);
+  for (const text of ['Status Open', 'Status Closed', 'Status (Empty)']) {
+    await expect(heading(text)).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Row height' }).click();
+  await page.getByRole('radio', { name: 'tall' }).check();
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await top(1)) - (await top(0))).toBe(96);
+  // One more heading in between.
+  expect((await top(2)) - (await top(1))).toBe(96 + 44);
+
+  // The arrow keys go over headings, and typing reaches the right record.
+  await cell(page, 0, 0).click();
+  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('Pear');
+  await page.keyboard.press('Enter');
+  await saved(page);
+  await expect(names(page)).toHaveText(['item 2', 'Zebra', 'Item 10', 'Pear']);
+
+  await page.getByRole('button', { name: 'Color' }).click();
+  await page.getByLabel('Color records by').selectOption('Status');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save as new view' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Board');
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await expect(page.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
+
+  await reload(page);
+  await expect(header).toHaveText(['', 'Name', 'Status', '']);
+  await expect(names(page)).toHaveText(['item 2', 'Zebra', 'Item 10', 'Pear']);
+  for (const name of ['Hide fields (1)', 'Group (1)', 'Color (1)']) {
+    await expect(page.getByRole('button', { name })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Hide fields (1)' }).click();
+  await page.getByRole('checkbox', { name: 'Price' }).check();
+  await expect(header).toHaveText(['', 'Name', 'Price', 'Status', '']);
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'All records' }).click();
+  await expect(names(page)).toHaveText(['Item 10', 'item 2', 'Zebra', 'Pear']);
+});

@@ -71,8 +71,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
-      <h1 className="text-2xl font-semibold tracking-tight">
-        {isSignup ? 'Create your account' : 'Log in to Gridbase'}
+      <h1 className="mb-3 text-3xl font-semibold tracking-tight">
+        {isSignup ? 'Create your account' : 'Welcome to Gridbase'}
       </h1>
       {isSignup && (
         <div className="flex flex-col gap-2">

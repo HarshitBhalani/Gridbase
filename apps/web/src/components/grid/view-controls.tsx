@@ -4,18 +4,31 @@ import {
   MAX_SEARCH_LENGTH,
   MAX_SORTS,
   needsValue,
+  ROW_HEIGHTS,
   type Field,
   type FilterOperator,
+  type ViewLayout,
 } from '@gridbase/shared';
-import { ArrowUpDown, ListFilter, Plus, X } from 'lucide-react';
+import {
+  ArrowUpDown,
+  EyeOff,
+  ListFilter,
+  PaintBucket,
+  Plus,
+  Rows3,
+  UnfoldVertical,
+  X,
+} from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { NativeSelect } from '@/components/ui/native-select';
+import { FieldIcon } from './field-icon';
 import {
   conditionValue,
   newCondition,
+  toLayout,
   toView,
   type DraftCondition,
   type Sort,
@@ -48,7 +61,7 @@ interface ViewControlsProps {
   searchRef: Ref<HTMLInputElement>;
 }
 
-/** Search, filter and sort. */
+/** Search, filter, sort and layout. */
 export function ViewControls({ fields, draft, onChange, searchRef }: ViewControlsProps) {
   const active = toView(draft, fields);
   const byId = new Map(fields.map((field) => [field.id, field]));
@@ -58,19 +71,43 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
 
   const setConditions = (next: DraftCondition[]) => onChange({ ...draft, conditions: next });
   const setSort = (next: Sort[]) => onChange({ ...draft, sort: next });
+  const layout = toLayout(draft, fields);
+  const hidden = layout.hidden ?? [];
+  const setLayout = (change: ViewLayout) =>
+    onChange({ ...draft, layout: { ...layout, ...change } });
 
   return (
     <>
-      <Input
-        ref={searchRef}
-        type="search"
-        aria-label="Search records"
-        placeholder="Search"
-        maxLength={MAX_SEARCH_LENGTH}
-        className="h-7 w-48"
-        value={draft.search}
-        onChange={(event) => onChange({ ...draft, search: event.target.value })}
-      />
+      <Popover>
+        <ControlButton icon={<EyeOff />} count={hidden.length}>
+          Hide fields
+        </ControlButton>
+        <PopoverContent aria-label="Hide fields" className="w-64 gap-0.5">
+          {fields.map((field, index) => (
+            <label
+              key={field.id}
+              className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-1.5 hover:bg-accent has-disabled:cursor-default has-disabled:opacity-60"
+            >
+              <input
+                type="checkbox"
+                className="size-4 accent-blue-600"
+                // The first field says what a record is.
+                disabled={index === 0}
+                checked={!hidden.includes(field.id)}
+                onChange={(event) =>
+                  setLayout({
+                    hidden: event.target.checked
+                      ? hidden.filter((id) => id !== field.id)
+                      : [...hidden, field.id],
+                  })
+                }
+              />
+              <FieldIcon type={field.type} />
+              <span className="truncate">{field.name}</span>
+            </label>
+          ))}
+        </PopoverContent>
+      </Popover>
 
       <Popover>
         <ControlButton icon={<ListFilter />} count={active.filter?.conditions.length}>
@@ -169,7 +206,104 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
           </AddButton>
         </PopoverContent>
       </Popover>
+
+      <Popover>
+        <ControlButton icon={<Rows3 />} count={layout.groupBy ? 1 : 0}>
+          Group
+        </ControlButton>
+        <PopoverContent aria-label="Group" className="w-64">
+          <label className="flex flex-col gap-1.5">
+            Group records by
+            <FieldSelect
+              fields={fields}
+              value={layout.groupBy}
+              onChange={(groupBy) => setLayout({ groupBy })}
+            />
+          </label>
+        </PopoverContent>
+      </Popover>
+
+      <Popover>
+        <ControlButton icon={<PaintBucket />} count={layout.colorBy ? 1 : 0}>
+          Color
+        </ControlButton>
+        <PopoverContent aria-label="Color" className="w-64">
+          <label className="flex flex-col gap-1.5">
+            Color records by
+            <FieldSelect
+              fields={fields.filter(({ type }) => type === 'SELECT')}
+              value={layout.colorBy}
+              onChange={(colorBy) => setLayout({ colorBy })}
+            />
+          </label>
+          {!fields.some(({ type }) => type === 'SELECT') && (
+            <p className="text-muted-foreground">Add a select field first.</p>
+          )}
+        </PopoverContent>
+      </Popover>
+
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button variant="ghost" size="icon-sm" aria-label="Row height" title="Row height" />
+          }
+        >
+          <UnfoldVertical />
+        </PopoverTrigger>
+        <PopoverContent aria-label="Row height" className="w-40 gap-0.5">
+          {ROW_HEIGHTS.map((height) => (
+            <label
+              key={height}
+              className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-1.5 capitalize hover:bg-accent"
+            >
+              <input
+                type="radio"
+                name="row-height"
+                className="size-4 accent-blue-600"
+                checked={(layout.rowHeight ?? 'short') === height}
+                onChange={() => setLayout({ rowHeight: height })}
+              />
+              {height}
+            </label>
+          ))}
+        </PopoverContent>
+      </Popover>
+
+      <Input
+        ref={searchRef}
+        type="search"
+        aria-label="Search records"
+        placeholder="Search"
+        maxLength={MAX_SEARCH_LENGTH}
+        className="h-7 w-40"
+        value={draft.search}
+        onChange={(event) => onChange({ ...draft, search: event.target.value })}
+      />
     </>
+  );
+}
+
+function FieldSelect({
+  fields,
+  value,
+  onChange,
+}: {
+  fields: Field[];
+  value: string | undefined;
+  onChange: (fieldId: string | undefined) => void;
+}) {
+  return (
+    <NativeSelect
+      value={value ?? ''}
+      onChange={(event) => onChange(event.target.value || undefined)}
+    >
+      <option value="">None</option>
+      {fields.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
+    </NativeSelect>
   );
 }
 

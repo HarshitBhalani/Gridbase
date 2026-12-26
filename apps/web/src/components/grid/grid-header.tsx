@@ -17,6 +17,9 @@ interface GridHeaderProps {
   actions: ReturnType<typeof useFields>;
   sort: Sort[];
   onSort: (sort: Sort) => void;
+  onGroup: (field: Field) => void;
+  onHide: (field: Field) => void;
+  onSelectAll: () => void;
   /** Shows a width while the edge of a column is being dragged. */
   onResizePreview: (preview: { id: string; width: number } | undefined) => void;
 }
@@ -26,7 +29,16 @@ const ariaSort = { asc: 'ascending', desc: 'descending', none: undefined } as co
 const limitWidth = (width: number) =>
   Math.round(Math.max(MIN_FIELD_WIDTH, Math.min(width, MAX_FIELD_WIDTH)));
 
-export function GridHeader({ fields, actions, sort, onSort, onResizePreview }: GridHeaderProps) {
+export function GridHeader({
+  fields,
+  actions,
+  sort,
+  onSort,
+  onGroup,
+  onHide,
+  onSelectAll,
+  onResizePreview,
+}: GridHeaderProps) {
   const directions = new Map(sort.map(({ fieldId, direction }) => [fieldId, direction]));
   const [adding, setAdding] = useState(false);
   const [dragged, setDragged] = useState<string>();
@@ -66,9 +78,17 @@ export function GridHeader({ fields, actions, sort, onSort, onResizePreview }: G
       <div
         role="columnheader"
         aria-label="Row number"
-        className="sticky left-0 z-10 shrink-0 border-r bg-muted"
+        className="sticky left-0 z-10 grid shrink-0 place-items-center border-r bg-muted"
         style={{ width: GUTTER_WIDTH }}
-      />
+      >
+        <button
+          type="button"
+          aria-label="Select all records"
+          title="Select all records"
+          className="size-4 cursor-pointer rounded border border-foreground/40 bg-background outline-none hover:border-blue-600 focus-visible:ring-3 focus-visible:ring-ring/50"
+          onClick={onSelectAll}
+        />
+      </div>
       {fields.map((field, index) => (
         <div
           key={field.id}
@@ -132,6 +152,8 @@ export function GridHeader({ fields, actions, sort, onSort, onResizePreview }: G
                 label: 'Sort descending',
                 onSelect: () => onSort({ fieldId: field.id, direction: 'desc' }),
               },
+              { label: 'Group by this field', onSelect: () => onGroup(field) },
+              { label: 'Hide field', disabled: index === 0, onSelect: () => onHide(field) },
               {
                 label: 'Move left',
                 disabled: index === 0,

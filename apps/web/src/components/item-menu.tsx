@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { NameDialog } from '@/components/name-dialog';
 import {
@@ -32,6 +32,8 @@ interface ItemMenuProps {
   /** More menu entries, shown between edit and delete. */
   actions?: { label: string; disabled?: boolean; onSelect: () => void }[];
   onDelete: () => Promise<unknown>;
+  /** For places where the menu belongs to the name next to it. */
+  chevron?: boolean;
 }
 
 /** Edit and delete actions for a workspace, base, table or field. */
@@ -43,6 +45,7 @@ export function ItemMenu({
   editDialog,
   actions = [],
   onDelete,
+  chevron,
 }: ItemMenuProps) {
   const [dialog, setDialog] = useState<'edit' | 'delete'>();
   const toggleEdit = (open: boolean) => setDialog(open ? 'edit' : undefined);
@@ -54,9 +57,9 @@ export function ItemMenu({
         <DropdownMenuTrigger
           render={<Button variant="ghost" size="icon-sm" aria-label={`Options for ${name}`} />}
         >
-          <MoreHorizontal />
+          {chevron ? <ChevronDown /> : <MoreHorizontal />}
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align={chevron ? 'start' : 'end'} className="w-auto min-w-40">
           <DropdownMenuItem onClick={() => setDialog('edit')}>
             {editDialog ? 'Edit' : 'Rename'}
           </DropdownMenuItem>

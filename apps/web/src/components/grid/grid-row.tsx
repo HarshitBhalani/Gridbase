@@ -1,10 +1,12 @@
-import { formatCell, type Field, type TableRecord } from '@gridbase/shared';
+import { formatCell, type CellValue, type Field, type TableRecord } from '@gridbase/shared';
 import { Check } from 'lucide-react';
-import { memo } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { tintAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
 
+/** Of the header, and of short rows. */
 export const ROW_HEIGHT = 36;
+export const GROUP_HEIGHT = 44;
 export const GUTTER_WIDTH = 56;
 
 interface GridRowProps {
@@ -15,6 +17,10 @@ interface GridRowProps {
   selectedFrom: number;
   selectedTo: number;
   activeCol: number;
+  top: number;
+  height: number;
+  /** Colour class of the mark in front of the row. */
+  bar: string | undefined;
 }
 
 /** Memoised, so moving the selection only redraws the rows it touches. */
@@ -25,24 +31,28 @@ export const GridRow = memo(function GridRow({
   selectedFrom,
   selectedTo,
   activeCol,
+  top,
+  height,
+  bar,
 }: GridRowProps) {
   return (
     <div
       role="row"
       aria-rowindex={index + 2}
-      className="absolute left-0 flex border-b bg-background"
-      style={{ height: ROW_HEIGHT, transform: `translateY(${index * ROW_HEIGHT}px)` }}
+      className="group/row absolute left-0 flex border-b bg-background hover:bg-muted"
+      style={{ height, transform: `translateY(${top}px)` }}
     >
       <div
         role="rowheader"
         data-row={index}
         data-col={-1}
         className={cn(
-          'sticky left-0 z-10 grid shrink-0 cursor-pointer place-items-center border-r bg-background text-xs text-muted-foreground tabular-nums',
+          'sticky left-0 z-10 grid shrink-0 cursor-pointer place-items-center border-r bg-background text-xs text-muted-foreground tabular-nums group-hover/row:bg-muted',
           selectedFrom >= 0 && 'bg-muted font-medium text-foreground',
         )}
         style={{ width: GUTTER_WIDTH }}
       >
+        {bar && <span className={cn('absolute inset-y-1 left-1 w-1 rounded-full', bar)} />}
         {index + 1}
       </div>
       {fields.map((field, col) => (
@@ -54,22 +64,33 @@ export const GridRow = memo(function GridRow({
           data-row={index}
           data-col={col}
           className={cn(
-            'flex shrink-0 items-center border-r px-3 text-sm whitespace-pre',
+            'flex shrink-0 border-r px-3 text-sm',
+            height > ROW_HEIGHT ? 'items-start py-2' : 'items-center whitespace-pre',
             field.type === 'NUMBER' && 'justify-end tabular-nums',
             col >= selectedFrom && col <= selectedTo && 'bg-blue-500/10',
             col === activeCol && 'outline-2 -outline-offset-2 outline-blue-600',
           )}
           style={{ width: field.width }}
         >
-          <CellContent field={field} record={record} />
+          <CellContent
+            field={field}
+            value={record.values[field.id] ?? null}
+            lines={Math.floor(height / 24)}
+          />
         </div>
       ))}
     </div>
   );
 });
 
-function CellContent({ field, record }: { field: Field; record: TableRecord }) {
-  const value = record.values[field.id] ?? null;
+interface CellContentProps {
+  field: Field;
+  value: CellValue;
+  /** How many lines of text fit. */
+  lines?: number;
+}
+
+export function CellContent({ field, value, lines = 1 }: CellContentProps) {
   if (field.type === 'CHECKBOX') {
     return (
       <span
@@ -96,5 +117,13 @@ function CellContent({ field, record }: { field: Field; record: TableRecord }) {
       )
     );
   }
-  return <span className="truncate">{text}</span>;
+  if (lines === 1) return <span className="truncate">{text}</span>;
+  return (
+    <span
+      className="line-clamp-(--lines) wrap-anywhere whitespace-pre-wrap"
+      style={{ '--lines': lines } as CSSProperties}
+    >
+      {text}
+    </span>
+  );
 }

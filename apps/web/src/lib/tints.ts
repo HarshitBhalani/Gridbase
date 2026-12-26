@@ -9,6 +9,18 @@ const TINTS = [
   'bg-teal-100 text-teal-900 dark:bg-teal-400/20 dark:text-teal-100',
 ];
 
+const BARS = [
+  'bg-sky-400',
+  'bg-emerald-400',
+  'bg-amber-400',
+  'bg-rose-400',
+  'bg-violet-400',
+  'bg-orange-400',
+  'bg-teal-400',
+];
+
+/** The stronger version of `tintAt`, for small marks. */
+export const barAt = (index: number) => BARS[index % BARS.length]!;
 export const tintAt = (index: number) => TINTS[index % TINTS.length]!;
 
 /** The same thing always gets the same colour. */

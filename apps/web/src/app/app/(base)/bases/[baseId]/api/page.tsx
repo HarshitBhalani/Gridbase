@@ -5,10 +5,10 @@ import { use } from 'react';
 import { Activity } from '@/components/api-access/activity';
 import { KeyList } from '@/components/api-access/key-list';
 import { NewKeyButton } from '@/components/api-access/new-key-dialog';
+import { BaseShell } from '@/components/base-shell';
 import { CopyButton } from '@/components/copy-button';
 import { PageHeader } from '@/components/page-header';
 import { QueryState } from '@/components/query-state';
-import { useWorkspacePath } from '@/lib/use-workspace-path';
 import { api } from '@/lib/api';
 
 export default function ApiPage({ params }: PageProps<'/app/bases/[baseId]/api'>) {
@@ -27,44 +27,44 @@ export default function ApiPage({ params }: PageProps<'/app/bases/[baseId]/api'>
     },
     staleTime: 0,
   });
-  const pathTo = useWorkspacePath();
   const refresh = () => queryClient.invalidateQueries({ queryKey });
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-5 py-8 sm:px-8 sm:py-10">
-      <QueryState query={base}>
-        {({ name, workspaceId, tables }) => (
-          <QueryState query={access}>
-            {({ keys, activity }) => (
-              <>
-                <PageHeader
-                  title="API"
-                  path={[...pathTo(workspaceId), { href: `/app/bases/${baseId}`, name }]}
-                >
-                  <NewKeyButton
-                    onCreate={async (input) => {
-                      const key = await api.createApiKey(baseId, input);
-                      void refresh();
-                      return key;
-                    }}
-                  />
-                </PageHeader>
-                <GettingStarted baseId={baseId} tableId={tables[0]?.id} />
-                <section className="flex flex-col gap-3">
-                  <h2 className="text-lg font-semibold">Keys</h2>
-                  <KeyList
-                    keys={keys}
-                    now={access.dataUpdatedAt}
-                    onRevoke={(id) => api.revokeApiKey(id).then(refresh)}
-                  />
-                </section>
-                <Activity activity={activity} keys={keys} onRefresh={refresh} />
-              </>
+    <BaseShell baseId={baseId} tab="api">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-5 py-8 sm:px-8 sm:py-10">
+          <QueryState query={base}>
+            {({ tables }) => (
+              <QueryState query={access}>
+                {({ keys, activity }) => (
+                  <>
+                    <PageHeader title="API">
+                      <NewKeyButton
+                        onCreate={async (input) => {
+                          const key = await api.createApiKey(baseId, input);
+                          void refresh();
+                          return key;
+                        }}
+                      />
+                    </PageHeader>
+                    <GettingStarted baseId={baseId} tableId={tables[0]?.id} />
+                    <section className="flex flex-col gap-3">
+                      <h2 className="text-lg font-semibold">Keys</h2>
+                      <KeyList
+                        keys={keys}
+                        now={access.dataUpdatedAt}
+                        onRevoke={(id) => api.revokeApiKey(id).then(refresh)}
+                      />
+                    </section>
+                    <Activity activity={activity} keys={keys} onRefresh={refresh} />
+                  </>
+                )}
+              </QueryState>
             )}
           </QueryState>
-        )}
-      </QueryState>
-    </main>
+        </div>
+      </div>
+    </BaseShell>
   );
 }
 
