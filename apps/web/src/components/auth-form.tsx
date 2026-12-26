@@ -10,10 +10,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authClient } from '@/lib/auth-client';
 
-type AuthError = { status: number; message?: string };
+type AuthError = { status: number; code?: string; message?: string };
 
 function describe(error: AuthError, fallback: string) {
   if (error.status === 429) return 'Too many attempts. Wait a minute and try again.';
+  if (error.code === 'EMAIL_PASSWORD_SIGN_UP_DISABLED') {
+    return 'New accounts are closed on this server.';
+  }
   if (error.status >= 500) return 'The server is not responding. Try again.';
   return fallback;
 }
