@@ -1,4 +1,12 @@
 import {
+  type AnswerInput,
+  type CreateFormInput,
+  type FormDetail,
+  type InviteSummary,
+  type OpenForm,
+  type UpdateFormInput,
+  type WorkspaceRole,
+  type WorkspaceTeam,
   DEFAULT_RECORDS_PER_PAGE,
   MAX_RECORDS_PER_PAGE,
   type ApiActivity,
@@ -93,6 +101,27 @@ export const api = {
       'GET',
       `${path}/${encodeURIComponent(pageId)}/${encodeURIComponent(elementId)}?cursor=${encodeURIComponent(cursor)}`,
     ),
+  listForms: (baseId: string) => request<FormDetail[]>('GET', `${at('bases', baseId)}/forms`),
+  createForm: (form: CreateFormInput) => request<FormDetail>('POST', 'forms', form),
+  updateForm: (id: string, changes: UpdateFormInput) =>
+    request<FormDetail>('PATCH', at('forms', id), changes),
+  shareForm: (id: string, shared: boolean) =>
+    request<FormDetail>('PUT', `${at('forms', id)}/share`, { shared }),
+  openForm: (token: string) => request<OpenForm>('GET', at('open-forms', token)),
+  answerForm: (token: string, answer: AnswerInput) =>
+    request<void>('POST', at('open-forms', token), answer),
+  getTeam: (workspaceId: string) =>
+    request<WorkspaceTeam>('GET', `${at('workspaces', workspaceId)}/team`),
+  createInvite: (workspaceId: string) =>
+    request<WorkspaceTeam>('PUT', `${at('workspaces', workspaceId)}/invite`),
+  endInvite: (workspaceId: string) =>
+    request<void>('DELETE', `${at('workspaces', workspaceId)}/invite`),
+  setRole: (workspaceId: string, userId: string, role: WorkspaceRole) =>
+    request<void>('PATCH', `${at('workspaces', workspaceId)}/${at('members', userId)}`, { role }),
+  removeMember: (workspaceId: string, userId: string) =>
+    request<void>('DELETE', `${at('workspaces', workspaceId)}/${at('members', userId)}`),
+  findInvite: (token: string) => request<InviteSummary>('GET', at('invites', token)),
+  join: (token: string) => request<{ workspaceId: string }>('POST', `${at('invites', token)}/join`),
   listApiKeys: (baseId: string) =>
     request<ApiKeySummary[]>('GET', `${at('bases', baseId)}/api-keys`),
   createApiKey: (baseId: string, key: CreateApiKeyInput) =>
@@ -128,10 +157,13 @@ export const api = {
     request<void>('POST', `${at('tables', tableId)}/records/delete`, { ids }),
   restoreRecords: (tableId: string, ids: string[]) =>
     request<void>('POST', `${at('tables', tableId)}/records/restore`, { ids }),
-  rename: (kind: 'workspaces' | 'bases' | 'tables' | 'interfaces', id: string, name: string) =>
-    request<unknown>('PATCH', at(kind, id), { name }),
+  rename: (
+    kind: 'workspaces' | 'bases' | 'tables' | 'interfaces' | 'forms',
+    id: string,
+    name: string,
+  ) => request<unknown>('PATCH', at(kind, id), { name }),
   remove: (
-    kind: 'workspaces' | 'bases' | 'tables' | 'fields' | 'views' | 'interfaces' | 'pages',
+    kind: 'workspaces' | 'bases' | 'tables' | 'fields' | 'views' | 'interfaces' | 'pages' | 'forms',
     id: string,
   ) => request<void>('DELETE', at(kind, id)),
 };

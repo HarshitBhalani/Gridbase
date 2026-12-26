@@ -11,6 +11,7 @@ import { BLANK, createFrom } from '@/components/home/templates';
 import { ItemMenu } from '@/components/item-menu';
 import { Logo } from '@/components/logo';
 import { NameDialog } from '@/components/name-dialog';
+import { TeamDialog } from '@/components/team-dialog';
 import { Tile } from '@/components/tile';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,7 +27,7 @@ import { cn } from '@/lib/utils';
 
 interface BaseShellProps {
   baseId: string;
-  tab: 'data' | 'interfaces' | 'api';
+  tab: 'data' | 'interfaces' | 'forms' | 'api';
   children: ReactNode;
 }
 
@@ -67,8 +68,9 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-13 shrink-0 items-center gap-3 border-b px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      {/* On phones the parts have a line of their own, so the name stays readable. */}
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 border-b px-3 sm:h-13 sm:flex-nowrap">
+        <div className="flex h-12 min-w-0 flex-1 items-center gap-2 sm:h-auto">
           <Link href="/app" aria-label="Home" className="mr-1 sm:hidden">
             <Logo />
           </Link>
@@ -95,12 +97,17 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
             />
           )}
         </div>
-        <nav aria-label="Base" className="flex gap-3 self-stretch sm:gap-5">
+        <nav
+          aria-label="Base"
+          className="order-last flex h-9 w-full gap-5 sm:order-none sm:h-auto sm:w-auto sm:self-stretch"
+        >
           {part('data', 'Data', base ? baseLink(base) : `/app/bases/${baseId}`)}
           {part('interfaces', 'Interfaces', `/app/bases/${baseId}/interfaces`)}
+          {part('forms', 'Forms', `/app/bases/${baseId}/forms`)}
           {part('api', 'API', `/app/bases/${baseId}/api`)}
         </nav>
         <div className="flex items-center justify-end gap-1 sm:flex-1">
+          {base && <TeamDialog workspaceId={base.workspaceId} small />}
           <Button
             variant="ghost"
             size="icon"

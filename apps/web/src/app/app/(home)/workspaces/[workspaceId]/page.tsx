@@ -9,6 +9,7 @@ import { useNewBase } from '@/components/home/new-base';
 import { ItemMenu } from '@/components/item-menu';
 import { PageHeader } from '@/components/page-header';
 import { NotFound, QueryState } from '@/components/query-state';
+import { TeamDialog } from '@/components/team-dialog';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { useBases, useWorkspaces } from '@/lib/bases';
@@ -51,6 +52,7 @@ export default function WorkspacePage({ params }: PageProps<'/app/workspaces/[wo
                 )
               }
             >
+              <TeamDialog workspaceId={workspaceId} />
               <Button onClick={() => openNewBase({ workspaceId })}>
                 <Plus />
                 New base

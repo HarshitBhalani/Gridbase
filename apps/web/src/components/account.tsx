@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,17 +12,21 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { authClient, getSession, sessionKey } from '@/lib/auth-client';
 
-const useSession = () => useQuery({ queryKey: sessionKey, queryFn: getSession });
+export const useSession = () => useQuery({ queryKey: sessionKey, queryFn: getSession });
 
 /** Sends visitors to the login page. The API checks every request on its own. */
 export function SignedIn({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { data: session, error, refetch } = useSession();
   const signedOut = session === null;
 
   useEffect(() => {
-    if (signedOut) router.replace('/login');
-  }, [signedOut, router]);
+    if (!signedOut) return;
+    // An invitation goes on after the login. Other pages may belong to someone else by then.
+    const invited = pathname.startsWith('/app/join/');
+    router.replace(invited ? `/login?next=${encodeURIComponent(pathname)}` : '/login');
+  }, [signedOut, pathname, router]);
 
   if (error && !session) {
     return (

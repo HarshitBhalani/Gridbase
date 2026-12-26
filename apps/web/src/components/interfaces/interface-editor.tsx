@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore, type DragEvent } from 'react';
+import { ShareDialog } from '@/components/share-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -34,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
+import { api } from '@/lib/api';
 import { useSidebar } from '@/lib/use-sidebar';
 import { cn } from '@/lib/utils';
 import type { OpenedRecord } from './element-card';
@@ -45,7 +47,6 @@ import { LiveElement } from './live-element';
 import { editorPath } from './new-page-dialog';
 import { PageEditor } from './page-editor';
 import { PagesSidebar } from './pages-sidebar';
-import { ShareDialog } from './share-dialog';
 
 const icons: Record<ElementType, LucideIcon> = {
   number: Hash,
@@ -245,6 +246,7 @@ interface ToolbarProps {
 }
 
 function Toolbar({ baseId, item, editor, preview, onPreview, onSidebar }: ToolbarProps) {
+  const queryClient = useQueryClient();
   const { page, saving, error, canUndo, canRedo } = useSyncExternalStore(
     editor.subscribe,
     editor.getState,
@@ -340,7 +342,16 @@ function Toolbar({ baseId, item, editor, preview, onPreview, onSidebar }: Toolba
             Launch
           </a>
         )}
-        <ShareDialog baseId={baseId} item={item} />
+        <ShareDialog
+          name={item.name}
+          label="Anyone with the link can view"
+          description="Published pages only. Visitors can read what a page shows, without an account. They never see other fields, filters or the rest of the base."
+          path={item.shareToken && `/share/${item.shareToken}`}
+          onShare={async (shared) => {
+            await api.shareInterface(item.id, shared);
+            await queryClient.invalidateQueries({ queryKey: ['interfaces', baseId] });
+          }}
+        />
       </div>
     </div>
   );

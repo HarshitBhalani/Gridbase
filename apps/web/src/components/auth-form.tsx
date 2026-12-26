@@ -21,7 +21,15 @@ function describe(error: AuthError, fallback: string) {
   return fallback;
 }
 
-export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
+interface AuthFormProps {
+  mode: 'login' | 'signup';
+  /** Where to go afterwards. */
+  next?: string | string[];
+}
+
+export function AuthForm({ mode, next }: AuthFormProps) {
+  // Only invitations, so nobody can make a link that leads somewhere else after the login.
+  const invite = typeof next === 'string' && /^\/app\/join\/\w+$/.test(next) ? next : undefined;
   const isSignup = mode === 'signup';
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -66,7 +74,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     }
     // Nothing from a previous account may stay on screen.
     queryClient.clear();
-    router.replace('/app');
+    router.replace(invite ?? '/app');
   }
 
   return (
@@ -128,7 +136,10 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
       <p className="text-sm text-muted-foreground">
         {isSignup ? 'Already have an account? ' : 'New to Gridbase? '}
         <Link
-          href={isSignup ? '/login' : '/signup'}
+          href={{
+            pathname: isSignup ? '/login' : '/signup',
+            query: invite && { next: invite },
+          }}
           className="font-medium text-foreground underline underline-offset-4"
         >
           {isSignup ? 'Log in' : 'Create an account'}
