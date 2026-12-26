@@ -5,6 +5,7 @@ import {
   parseCell,
   type CellValue,
   type Field,
+  type FieldType,
   type FilterCondition,
   type FilterOperator,
   type RecordView,
@@ -88,22 +89,27 @@ export const toFilterDraft = (filter: Filter | undefined): FilterDraft => ({
 
 /** Leaves out defaults, and fields that are gone. */
 export function toLayout({ layout }: ViewDraft, fields: Field[]): ViewLayout {
-  const known = (id: string | undefined) =>
-    fields.some((field) => field.id === id) ? id : undefined;
+  const known = (id: string | undefined, type?: FieldType) =>
+    fields.find((field) => field.id === id && field.type === (type ?? field.type))?.id;
+  const first = (type: FieldType) => fields.find((field) => field.type === type)?.id;
+  const type = layout.type === 'grid' ? undefined : layout.type;
   const hidden = fields.flatMap(({ id }) => (layout.hidden?.includes(id) ? [id] : []));
   return {
+    type,
     hidden: hidden.length > 0 ? hidden : undefined,
     rowHeight: layout.rowHeight === 'short' ? undefined : layout.rowHeight,
     groupBy: known(layout.groupBy),
     colorBy: known(layout.colorBy),
+    stackBy: type === 'kanban' ? (known(layout.stackBy, 'SELECT') ?? first('SELECT')) : undefined,
+    dateBy: type === 'calendar' ? (known(layout.dateBy, 'DATE') ?? first('DATE')) : undefined,
   };
 }
 
 /** What to ask the server for: groups are records that are sorted by a field first. */
 export function toQuery(draft: ViewDraft, fields: Field[]): RecordView {
   const view = toView(draft, fields);
-  const { groupBy } = toLayout(draft, fields);
-  if (!groupBy) return view;
+  const { type, groupBy } = toLayout(draft, fields);
+  if (type || !groupBy) return view;
   const sort = view.sort ?? [];
   const group = sort.find(({ fieldId }) => fieldId === groupBy) ?? {
     fieldId: groupBy,

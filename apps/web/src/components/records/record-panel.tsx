@@ -8,7 +8,7 @@ import {
   type Field,
   type TableRecord,
 } from '@gridbase/shared';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { FieldIcon } from '@/components/grid/field-icon';
 import { CellContent } from '@/components/grid/grid-row';
@@ -28,6 +28,7 @@ interface RecordPanelProps {
   /** Go to the records above and below. Undefined at the ends. */
   onPrevious?: () => void;
   onNext?: () => void;
+  onDelete?: () => void;
 }
 
 /** One record with all its fields below each other, at the side of the page. */
@@ -39,6 +40,7 @@ export function RecordPanel({
   error,
   onPrevious,
   onNext,
+  onDelete,
 }: RecordPanelProps) {
   const [first] = fields;
   const name = record && first ? formatCell(first, record.values[first.id] ?? null) : '';
@@ -64,7 +66,20 @@ export function RecordPanel({
           >
             <ChevronDown />
           </Button>
-          <DialogTitle className="ml-1 truncate">{name || 'Unnamed record'}</DialogTitle>
+          <DialogTitle className="mx-1 min-w-0 flex-1 truncate">
+            {name || 'Unnamed record'}
+          </DialogTitle>
+          {onDelete && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Delete record"
+              title="Delete record"
+              onClick={onDelete}
+            >
+              <Trash2 />
+            </Button>
+          )}
         </header>
         {error && (
           <p role="alert" className="border-b px-5 py-2.5 text-destructive">

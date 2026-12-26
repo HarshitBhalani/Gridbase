@@ -10,7 +10,7 @@ import { api, type RecordValues } from '@/lib/api';
 
 export type RecordPages = InfiniteData<RecordPage, string | null>;
 
-/** `view` is a RecordView as JSON, which makes it easy to compare. */
+/** `view` is a RecordQuery as JSON, which makes it easy to compare. */
 export const recordsQuery = (tableId: string, view: string) =>
   infiniteQueryOptions({
     queryKey: ['records', tableId, view],

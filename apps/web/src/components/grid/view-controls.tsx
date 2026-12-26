@@ -1,5 +1,14 @@
 import { MAX_SEARCH_LENGTH, ROW_HEIGHTS, type Field, type ViewLayout } from '@gridbase/shared';
-import { ArrowUpDown, EyeOff, ListFilter, PaintBucket, Rows3, UnfoldVertical } from 'lucide-react';
+import {
+  ArrowUpDown,
+  CalendarDays,
+  EyeOff,
+  ListFilter,
+  PaintBucket,
+  Rows3,
+  SquareKanban,
+  UnfoldVertical,
+} from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,36 +36,70 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
 
   return (
     <>
-      <Popover>
-        <ControlButton icon={<EyeOff />} count={hidden.length}>
-          Hide fields
-        </ControlButton>
-        <PopoverContent aria-label="Hide fields" className="w-64 gap-0.5">
-          {fields.map((field, index) => (
-            <label
-              key={field.id}
-              className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-1.5 hover:bg-accent has-disabled:cursor-default has-disabled:opacity-60"
-            >
-              <input
-                type="checkbox"
-                className="size-4 accent-blue-600"
-                // The first field says what a record is.
-                disabled={index === 0}
-                checked={!hidden.includes(field.id)}
-                onChange={(event) =>
-                  setLayout({
-                    hidden: event.target.checked
-                      ? hidden.filter((id) => id !== field.id)
-                      : [...hidden, field.id],
-                  })
-                }
+      {layout.type === 'kanban' && (
+        <Popover>
+          <ControlButton icon={<SquareKanban />}>Columns</ControlButton>
+          <PopoverContent aria-label="Columns" className="w-64">
+            <label className="flex flex-col gap-1.5">
+              One column for each choice of
+              <FieldSelect
+                fields={fields.filter(({ type }) => type === 'SELECT')}
+                required
+                value={layout.stackBy}
+                onChange={(stackBy) => setLayout({ stackBy })}
               />
-              <FieldIcon type={field.type} />
-              <span className="truncate">{field.name}</span>
             </label>
-          ))}
-        </PopoverContent>
-      </Popover>
+          </PopoverContent>
+        </Popover>
+      )}
+      {layout.type === 'calendar' && (
+        <Popover>
+          <ControlButton icon={<CalendarDays />}>Date</ControlButton>
+          <PopoverContent aria-label="Date" className="w-64">
+            <label className="flex flex-col gap-1.5">
+              Show records by
+              <FieldSelect
+                fields={fields.filter(({ type }) => type === 'DATE')}
+                required
+                value={layout.dateBy}
+                onChange={(dateBy) => setLayout({ dateBy })}
+              />
+            </label>
+          </PopoverContent>
+        </Popover>
+      )}
+      {layout.type !== 'calendar' && (
+        <Popover>
+          <ControlButton icon={<EyeOff />} count={hidden.length}>
+            Hide fields
+          </ControlButton>
+          <PopoverContent aria-label="Hide fields" className="w-64 gap-0.5">
+            {fields.map((field, index) => (
+              <label
+                key={field.id}
+                className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-1.5 hover:bg-accent has-disabled:cursor-default has-disabled:opacity-60"
+              >
+                <input
+                  type="checkbox"
+                  className="size-4 accent-blue-600"
+                  // The first field says what a record is.
+                  disabled={index === 0}
+                  checked={!hidden.includes(field.id)}
+                  onChange={(event) =>
+                    setLayout({
+                      hidden: event.target.checked
+                        ? hidden.filter((id) => id !== field.id)
+                        : [...hidden, field.id],
+                    })
+                  }
+                />
+                <FieldIcon type={field.type} />
+                <span className="truncate">{field.name}</span>
+              </label>
+            ))}
+          </PopoverContent>
+        </Popover>
+      )}
 
       <Popover>
         <ControlButton icon={<ListFilter />} count={active.filter?.conditions.length}>
@@ -71,34 +114,38 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
         </PopoverContent>
       </Popover>
 
-      <Popover>
-        <ControlButton icon={<ArrowUpDown />} count={active.sort?.length}>
-          Sort
-        </ControlButton>
-        <PopoverContent aria-label="Sort">
-          <SortEditor
-            fields={fields}
-            sort={draft.sort}
-            onChange={(sort) => onChange({ ...draft, sort })}
-          />
-        </PopoverContent>
-      </Popover>
-
-      <Popover>
-        <ControlButton icon={<Rows3 />} count={layout.groupBy ? 1 : 0}>
-          Group
-        </ControlButton>
-        <PopoverContent aria-label="Group" className="w-64">
-          <label className="flex flex-col gap-1.5">
-            Group records by
-            <FieldSelect
+      {layout.type !== 'calendar' && (
+        <Popover>
+          <ControlButton icon={<ArrowUpDown />} count={active.sort?.length}>
+            Sort
+          </ControlButton>
+          <PopoverContent aria-label="Sort">
+            <SortEditor
               fields={fields}
-              value={layout.groupBy}
-              onChange={(groupBy) => setLayout({ groupBy })}
+              sort={draft.sort}
+              onChange={(sort) => onChange({ ...draft, sort })}
             />
-          </label>
-        </PopoverContent>
-      </Popover>
+          </PopoverContent>
+        </Popover>
+      )}
+
+      {!layout.type && (
+        <Popover>
+          <ControlButton icon={<Rows3 />} count={layout.groupBy ? 1 : 0}>
+            Group
+          </ControlButton>
+          <PopoverContent aria-label="Group" className="w-64">
+            <label className="flex flex-col gap-1.5">
+              Group records by
+              <FieldSelect
+                fields={fields}
+                value={layout.groupBy}
+                onChange={(groupBy) => setLayout({ groupBy })}
+              />
+            </label>
+          </PopoverContent>
+        </Popover>
+      )}
 
       <Popover>
         <ControlButton icon={<PaintBucket />} count={layout.colorBy ? 1 : 0}>
@@ -119,32 +166,34 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
         </PopoverContent>
       </Popover>
 
-      <Popover>
-        <PopoverTrigger
-          render={
-            <Button variant="ghost" size="icon-sm" aria-label="Row height" title="Row height" />
-          }
-        >
-          <UnfoldVertical />
-        </PopoverTrigger>
-        <PopoverContent aria-label="Row height" className="w-40 gap-0.5">
-          {ROW_HEIGHTS.map((height) => (
-            <label
-              key={height}
-              className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-1.5 capitalize hover:bg-accent"
-            >
-              <input
-                type="radio"
-                name="row-height"
-                className="size-4 accent-blue-600"
-                checked={(layout.rowHeight ?? 'short') === height}
-                onChange={() => setLayout({ rowHeight: height })}
-              />
-              {height}
-            </label>
-          ))}
-        </PopoverContent>
-      </Popover>
+      {!layout.type && (
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button variant="ghost" size="icon-sm" aria-label="Row height" title="Row height" />
+            }
+          >
+            <UnfoldVertical />
+          </PopoverTrigger>
+          <PopoverContent aria-label="Row height" className="w-40 gap-0.5">
+            {ROW_HEIGHTS.map((height) => (
+              <label
+                key={height}
+                className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-1.5 capitalize hover:bg-accent"
+              >
+                <input
+                  type="radio"
+                  name="row-height"
+                  className="size-4 accent-blue-600"
+                  checked={(layout.rowHeight ?? 'short') === height}
+                  onChange={() => setLayout({ rowHeight: height })}
+                />
+                {height}
+              </label>
+            ))}
+          </PopoverContent>
+        </Popover>
+      )}
 
       <Input
         ref={searchRef}
@@ -163,9 +212,12 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
 export function FieldSelect({
   fields,
   value,
+  required,
   onChange,
 }: {
   fields: Field[];
+  /** Leaves out the choice of no field. */
+  required?: boolean;
   value: string | undefined;
   onChange: (fieldId: string | undefined) => void;
 }) {
@@ -174,7 +226,7 @@ export function FieldSelect({
       value={value ?? ''}
       onChange={(event) => onChange(event.target.value || undefined)}
     >
-      <option value="">None</option>
+      {!(required && value) && <option value="">None</option>}
       {fields.map(({ id, name }) => (
         <option key={id} value={id}>
           {name}

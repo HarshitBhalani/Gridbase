@@ -1,16 +1,40 @@
-import type { SavedView, TableWithViews } from '@gridbase/shared';
+import { VIEW_TYPES, type SavedView, type TableWithViews, type ViewType } from '@gridbase/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ListPlus, Search, Table2 } from 'lucide-react';
+import {
+  CalendarDays,
+  ListPlus,
+  Search,
+  SquareKanban,
+  Table2,
+  type LucideIcon,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ItemMenu } from '@/components/item-menu';
 import { NameDialog } from '@/components/name-dialog';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { toDraft, toLayout, toView, type ViewDraft } from './view';
+
+const types: Record<ViewType, { name: string; icon: LucideIcon; color: string }> = {
+  grid: { name: 'Grid', icon: Table2, color: 'text-blue-600 dark:text-blue-400' },
+  kanban: { name: 'Kanban', icon: SquareKanban, color: 'text-emerald-600 dark:text-emerald-400' },
+  calendar: { name: 'Calendar', icon: CalendarDays, color: 'text-rose-600 dark:text-rose-400' },
+};
+
+export function ViewIcon({ type = 'grid' }: { type?: ViewType }) {
+  const { icon: Icon, color } = types[type];
+  return <Icon className={cn('size-4 shrink-0', color)} />;
+}
 
 interface UseViewsProps {
   table: TableWithViews;
@@ -24,7 +48,8 @@ interface UseViewsProps {
 export function useViews({ table, active, draft, onReset }: UseViewsProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [naming, setNaming] = useState(false);
+  /** The type of the view that is being created. */
+  const [naming, setNaming] = useState<ViewType>();
   const path = `/app/tables/${table.id}`;
   const { fields } = table;
   const view = toView(draft, fields);
@@ -48,7 +73,11 @@ export function useViews({ table, active, draft, onReset }: UseViewsProps) {
   });
 
   async function create(name: string) {
-    const created = await api.createView(table.id, { name, view, layout });
+    const created = await api.createView(table.id, {
+      name,
+      view,
+      layout: toLayout({ ...draft, layout: { ...layout, type: naming } }, fields),
+    });
     setViews((views) => [...views, created]);
     router.push(`${path}?view=${created.id}`);
   }
@@ -63,6 +92,7 @@ export function useViews({ table, active, draft, onReset }: UseViewsProps) {
     table,
     active,
     path,
+    type: layout.type ?? ('grid' as const),
     changed,
     save,
     create,
@@ -77,7 +107,7 @@ type Views = ReturnType<typeof useViews>;
 
 /** Shown while the open view differs from what is saved. */
 export function ViewChanges({ views }: { views: Views }) {
-  const { active, changed, save, reset, naming, setNaming, create } = views;
+  const { active, type, changed, save, reset, naming, setNaming, create } = views;
   return (
     <>
       {changed && (
@@ -92,7 +122,7 @@ export function ViewChanges({ views }: { views: Views }) {
               Save changes
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setNaming(true)}>
+          <Button variant="outline" size="sm" onClick={() => setNaming(type)}>
             Save as new view
           </Button>
           <Button variant="ghost" size="sm" onClick={reset}>
@@ -106,8 +136,8 @@ export function ViewChanges({ views }: { views: Views }) {
         </p>
       )}
       <NameDialog
-        open={naming}
-        onOpenChange={setNaming}
+        open={naming !== undefined}
+        onOpenChange={(open) => !open && setNaming(undefined)}
         title="New view"
         submitLabel="Save view"
         onSubmit={create}
@@ -121,13 +151,13 @@ export function ViewSidebar({ views }: { views: Views }) {
   const [find, setFind] = useState('');
   const matches = (name: string) => name.toLowerCase().includes(find.trim().toLowerCase());
 
-  const link = (id: string | undefined, name: string) => (
+  const link = (id: string | undefined, name: string, type?: ViewType) => (
     <Link
       href={id ? `${path}?view=${id}` : path}
       aria-current={id === active?.id ? 'page' : undefined}
       className="flex min-w-0 grow items-center gap-2.5 self-stretch rounded-md px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <Table2 className="size-4 shrink-0 text-blue-600 dark:text-blue-400" />
+      <ViewIcon type={type} />
       <span className="truncate">{name}</span>
     </Link>
   );
@@ -136,14 +166,22 @@ export function ViewSidebar({ views }: { views: Views }) {
 
   return (
     <aside className="flex w-60 shrink-0 flex-col gap-1 border-r bg-background p-2">
-      <Button
-        variant="ghost"
-        className="h-9 justify-start gap-2.5 px-2 font-normal"
-        onClick={() => setNaming(true)}
-      >
-        <ListPlus />
-        Create a view
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" className="h-9 justify-start gap-2.5 px-2 font-normal" />}
+        >
+          <ListPlus />
+          Create a view
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-auto min-w-44">
+          {VIEW_TYPES.map((type) => (
+            <DropdownMenuItem key={type} onClick={() => setNaming(type)}>
+              <ViewIcon type={type} />
+              {types[type].name}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <label className="flex h-9 items-center gap-2.5 px-2 text-muted-foreground">
         <Search className="size-4 shrink-0" />
         <Input
@@ -162,7 +200,7 @@ export function ViewSidebar({ views }: { views: Views }) {
           .filter(({ name }) => matches(name))
           .map((item) => (
             <div key={item.id} className={row(item.id === active?.id)}>
-              {link(item.id, item.name)}
+              {link(item.id, item.name, item.layout.type)}
               <ItemMenu
                 kind="view"
                 name={item.name}

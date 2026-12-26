@@ -20,8 +20,8 @@ import type { TableEditor } from './table-editor';
 
 interface CsvMenuProps {
   table: TableDetail;
-  /** The search, filter and sort order on screen, as JSON. */
-  view: string;
+  /** The search, filter and sort order on screen. */
+  view: RecordView;
   editor: TableEditor;
   reloadTable: () => Promise<unknown>;
   onNotice: (text: string) => void;
@@ -37,7 +37,7 @@ export function CsvMenu({ table, view, editor, reloadTable, onNotice, importNow 
     setExporting(true);
     try {
       await editor.idle();
-      const count = await downloadCsv(table, JSON.parse(view) as RecordView, (done, total) =>
+      const count = await downloadCsv(table, view, (done, total) =>
         onNotice(`Exporting ${done.toLocaleString()} of ${total.toLocaleString()} records…`),
       );
       onNotice(`Exported ${count.toLocaleString()} ${count === 1 ? 'record' : 'records'}.`);
@@ -58,7 +58,7 @@ export function CsvMenu({ table, view, editor, reloadTable, onNotice, importNow 
         <DropdownMenuContent className="w-auto">
           <DropdownMenuItem onClick={() => setImporting(true)}>Import a file</DropdownMenuItem>
           <DropdownMenuItem disabled={table.fields.length === 0} onClick={() => void exportCsv()}>
-            Export {view === '{}' ? 'all records' : 'the records shown'}
+            Export {JSON.stringify(view) === '{}' ? 'all records' : 'the records shown'}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

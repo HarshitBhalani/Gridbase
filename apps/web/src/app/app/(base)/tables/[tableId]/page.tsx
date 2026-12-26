@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { use } from 'react';
 import { BaseShell, TableTabs } from '@/components/base-shell';
-import { Grid } from '@/components/grid/grid';
+import { TableView } from '@/components/grid/table-view';
 import { QueryState } from '@/components/query-state';
 import { api } from '@/lib/api';
 import { useBases } from '@/lib/bases';
@@ -22,7 +22,7 @@ export default function TablePage({ params, searchParams }: PageProps<'/app/tabl
       {(data) => (
         <>
           <h1 className="sr-only">{data.name}</h1>
-          <Grid
+          <TableView
             key={data.id}
             table={data}
             viewId={typeof view === 'string' ? view : undefined}

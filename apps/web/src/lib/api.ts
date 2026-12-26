@@ -21,7 +21,7 @@ import {
   type PageSummary,
   type QueryRecordsInput,
   type RecordPage,
-  type RecordView,
+  type RecordQuery,
   type SavedView,
   type TableRecord,
   type TableSummary,
@@ -112,7 +112,7 @@ export const api = {
   updateView: (id: string, changes: UpdateViewInput) =>
     request<SavedView>('PATCH', at('views', id), changes),
   /** The first page is small, to show something quickly. */
-  queryRecords: (tableId: string, view: RecordView, cursor: string | null) =>
+  queryRecords: (tableId: string, view: RecordQuery, cursor: string | null) =>
     request<RecordPage>('POST', `${at('tables', tableId)}/records/query`, {
       ...view,
       cursor: cursor ?? undefined,
