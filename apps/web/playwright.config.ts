@@ -38,6 +38,15 @@ export default defineConfig({
         FILES_DIR: join(tmpdir(), 'gridbase-browser-files'),
         // The tests receive what automations send.
         PRIVATE_WEBHOOKS: 'true',
+        // They also receive the emails, and never use a real service.
+        MAIL_SERVICE: 'resend',
+        MAIL_API_KEY: 'test',
+        MAIL_FROM: 'gridbase@example.com',
+        MAIL_API_URL: 'http://localhost:4199',
+        S3_ENDPOINT: '',
+        S3_BUCKET: '',
+        S3_ACCESS_KEY_ID: '',
+        S3_SECRET_ACCESS_KEY: '',
       },
     },
     { command: 'pnpm start', url: 'http://localhost:3000/login' },

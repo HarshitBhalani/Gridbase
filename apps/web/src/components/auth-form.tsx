@@ -8,18 +8,8 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { authClient } from '@/lib/auth-client';
-
-type AuthError = { status: number; code?: string; message?: string };
-
-function describe(error: AuthError, fallback: string) {
-  if (error.status === 429) return 'Too many attempts. Wait a minute and try again.';
-  if (error.code === 'EMAIL_PASSWORD_SIGN_UP_DISABLED') {
-    return 'New accounts are closed on this server.';
-  }
-  if (error.status >= 500) return 'The server is not responding. Try again.';
-  return fallback;
-}
+import { authClient, explain, UNREACHABLE } from '@/lib/auth-client';
+import { useSettings } from '@/lib/settings';
 
 interface AuthFormProps {
   mode: 'login' | 'signup';
@@ -35,6 +25,7 @@ export function AuthForm({ mode, next }: AuthFormProps) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const canReset = Boolean(useSettings()?.passwordReset);
 
   async function submit(form: FormData): Promise<string | undefined> {
     const email = String(form.get('email'));
@@ -46,13 +37,13 @@ export function AuthForm({ mode, next }: AuthFormProps) {
         password,
       });
       if (signUp.error) {
-        return describe(signUp.error, signUp.error.message ?? 'Could not create the account.');
+        return explain(signUp.error, signUp.error.message ?? 'Could not create the account.');
       }
     }
     const signIn = await authClient.signIn.email({ email, password });
     if (signIn.error) {
       // Sign-up never says that an email is taken, so this is where it shows.
-      return describe(
+      return explain(
         signIn.error,
         isSignup
           ? 'Could not create the account. If you already have one, log in instead.'
@@ -66,7 +57,7 @@ export function AuthForm({ mode, next }: AuthFormProps) {
     const form = new FormData(event.currentTarget);
     setPending(true);
     setError(undefined);
-    const problem = await submit(form).catch(() => 'Could not reach the server. Try again.');
+    const problem = await submit(form).catch(() => UNREACHABLE);
     if (problem) {
       setError(problem);
       setPending(false);
@@ -107,7 +98,17 @@ export function AuthForm({ mode, next }: AuthFormProps) {
         />
       </div>
       <div className="flex flex-col gap-2">
-        <Label htmlFor="password">Password</Label>
+        <div className="flex items-center justify-between">
+          <Label htmlFor="password">Password</Label>
+          {!isSignup && canReset && (
+            <Link
+              href="/forgot-password"
+              className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
+          )}
+        </div>
         <Input
           className="h-10"
           id="password"

@@ -2,8 +2,7 @@
 
 Open-source data workspace for developers, built on PostgreSQL.
 
-> Early development. Not ready for production use: email addresses are not confirmed and there is no
-> password reset yet.
+> Early development. Not ready for production use: email addresses are not confirmed yet.
 
 - **Tables** with text, number, date, checkbox, select and file fields, in a fast grid that has
   been tested with 100,000 records
