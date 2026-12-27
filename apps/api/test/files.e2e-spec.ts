@@ -234,6 +234,6 @@ describe('Files', () => {
 
   it('tells the web app how large files can be', async () => {
     const { body } = await newClient(app).get('/api/settings').expect(200);
-    expect(body).toEqual({ maxFileBytes: 1_000_000 });
+    expect(body.maxFileBytes).toBe(1_000_000);
   });
 });

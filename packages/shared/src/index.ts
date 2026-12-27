@@ -195,6 +195,8 @@ export type UploadQuery = z.infer<typeof uploadQuery>;
 export interface ServerSettings {
   /** Null when there is no place to keep files. */
   maxFileBytes: number | null;
+  /** Where someone finds the link to set a new password. Null when the server cannot send one. */
+  passwordReset: 'email' | 'terminal' | null;
 }
 
 export interface TableRecord {

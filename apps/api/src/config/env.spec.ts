@@ -41,9 +41,24 @@ describe('parseEnv', () => {
     expect(errorFor({ ...valid, ALLOW_SIGN_UP: 'maybe' })).toContain('ALLOW_SIGN_UP');
   });
 
+  it('sends links by email, or to the terminal of a developer', () => {
+    const mail = { MAIL_SERVICE: 'brevo', MAIL_API_KEY: 'k3y', MAIL_FROM: 'crm@example.com' };
+    const production = { ...valid, NODE_ENV: 'production' };
+    expect(parseEnv(valid).passwordReset).toBe('terminal');
+    expect(parseEnv(production).passwordReset).toBeNull();
+    expect(parseEnv({ ...production, ...mail }).passwordReset).toBe('email');
+    expect(errorFor({ ...valid, ...mail, MAIL_FROM: undefined })).toContain('MAIL_FROM: Set all');
+    expect(errorFor({ ...valid, ...mail, MAIL_SERVICE: 'pigeon' })).toContain('MAIL_SERVICE');
+  });
+
   it('names every missing setting', () => {
     const message = errorFor({});
     for (const key of Object.keys(valid)) expect(message).toContain(key);
+  });
+
+  it('treats an empty setting as missing', () => {
+    expect(parseEnv({ ...valid, S3_BUCKET: '', MAIL_FROM: '', API_PORT: '' }).port).toBe(4000);
+    expect(errorFor({ ...valid, WEB_URL: '' })).toContain('WEB_URL');
   });
 
   it('rejects a short auth secret', () => {

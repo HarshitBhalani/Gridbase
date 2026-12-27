@@ -15,6 +15,14 @@ export default defineConfig({
       // Whatever .env says: the tests need accounts.
       ALLOW_SIGN_UP: 'true',
       FILES_DIR: join(tmpdir(), 'gridbase-test-files'),
+      // Tests never use a real service, whatever .env says.
+      S3_ENDPOINT: '',
+      S3_BUCKET: '',
+      S3_ACCESS_KEY_ID: '',
+      S3_SECRET_ACCESS_KEY: '',
+      MAIL_SERVICE: '',
+      MAIL_API_KEY: '',
+      MAIL_FROM: '',
       MAX_FILE_MB: '1',
       MAX_STORAGE_MB: '3',
     },

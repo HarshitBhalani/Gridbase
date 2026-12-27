@@ -1,13 +1,13 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ServerSettings } from '@gridbase/shared';
 import { z } from 'zod';
 
-const s3Settings = [
-  'S3_ENDPOINT',
-  'S3_BUCKET',
-  'S3_ACCESS_KEY_ID',
-  'S3_SECRET_ACCESS_KEY',
-] as const;
+/** Settings that only work together. */
+const groups = {
+  S3: ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'],
+  MAIL: ['MAIL_SERVICE', 'MAIL_API_KEY', 'MAIL_FROM'],
+} as const;
 
 const envSchema = z
   .object({
@@ -39,6 +39,12 @@ const envSchema = z
     MAX_FILE_MB: z.coerce.number().int().min(1).max(10).default(4),
     /** All files of a workspace together. */
     MAX_STORAGE_MB: z.coerce.number().int().min(1).default(500),
+    /** The service that sends emails, its key, and the address they come from. */
+    MAIL_SERVICE: z.enum(['brevo', 'resend']).optional(),
+    MAIL_API_KEY: z.string().min(1).optional(),
+    MAIL_FROM: z.email().optional(),
+    /** For tests: takes the emails instead of the service. */
+    MAIL_API_URL: z.url({ protocol: /^https?$/ }).optional(),
     TRUSTED_PROXIES: z
       .string()
       .default('')
@@ -50,10 +56,11 @@ const envSchema = z
       ),
   })
   .superRefine((env, context) => {
-    const missing = s3Settings.filter((name) => env[name] === undefined);
-    if (missing.length === 0 || missing.length === s3Settings.length) return;
-    for (const name of missing) {
-      context.addIssue({ code: 'custom', path: [name], message: 'Set all S3 settings or none' });
+    for (const [group, names] of Object.entries(groups)) {
+      const missing = names.filter((name) => env[name] === undefined);
+      if (missing.length === names.length) continue;
+      const message = `Set all ${group} settings or none`;
+      for (const name of missing) context.addIssue({ code: 'custom', path: [name], message });
     }
   });
 
@@ -61,10 +68,13 @@ export type Env = z.infer<typeof envSchema> & {
   port: number;
   /** Whether automations may send to this computer and to private networks. */
   privateWebhooks: boolean;
+  passwordReset: ServerSettings['passwordReset'];
 };
 
 export function parseEnv(source: NodeJS.ProcessEnv): Env {
-  const result = envSchema.safeParse(source);
+  // `NAME=` without a value means that it is not set.
+  const given = Object.entries(source).filter(([, value]) => value !== '');
+  const result = envSchema.safeParse(Object.fromEntries(given));
   if (!result.success) {
     // Names and reasons only: values may be secrets.
     const problems = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
@@ -76,6 +86,8 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
     port: data.PORT ?? data.API_PORT,
     // On a real server, strangers could use it to reach what only the server can reach.
     privateWebhooks: data.PRIVATE_WEBHOOKS ?? data.NODE_ENV !== 'production',
+    // Whoever reads the terminal of a real server must not get into every account.
+    passwordReset: data.MAIL_SERVICE ? 'email' : data.NODE_ENV === 'production' ? null : 'terminal',
   };
 }
 

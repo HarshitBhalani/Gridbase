@@ -54,14 +54,32 @@ has a free amount each month:
 
 Keep `MAX_FILE_MB` at 4, because Vercel does not pass on larger requests.
 
-## 5. Check
+## 5. Emails (optional)
+
+People who forgot their password get a link by email. Without this step, everything else works and
+**Forgot password?** is not offered. Render's free plan blocks the ports that emails normally use, so
+Gridbase hands them to a service over HTTPS. Two services have a free amount each day:
+
+- [Brevo](https://developers.brevo.com/docs/how-it-works) also works without a domain of your own. The
+  emails then come from an address of Brevo.
+- [Resend](https://resend.com/docs/introduction) needs a domain of your own.
+
+1. Create an account there, confirm the address or domain that the emails should come from, and
+   create an API key.
+2. Add these variables on Render: `MAIL_SERVICE` (`brevo` or `resend`), `MAIL_API_KEY` and
+   `MAIL_FROM` (the address).
+3. Try **Forgot password?** with your own account. If nothing arrives, the log on Render shows what the
+   service answered. In Brevo, **Block unknown IP addresses** has to be off, because Render uses many
+   addresses.
+
+## 6. Check
 
 - `https://your-project.vercel.app/api/health` shows `{"status":"ok","database":"up"}`.
 - `https://….onrender.com/api/health` shows `403`. If it does not, `PROXY_SECRET` is missing.
 - You can sign up, create a table and use an API key.
 
 Then set `ALLOW_SIGN_UP` to `false` on Render if nobody else should create an account. Gridbase does
-not confirm email addresses or reset passwords yet, so keep sign-up closed on a public address.
+not confirm email addresses yet, so keep sign-up closed on a public address.
 
 ## Good to know
 
