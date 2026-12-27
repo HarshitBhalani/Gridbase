@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { isPublic } from './addresses.js';
@@ -60,20 +61,16 @@ describe('post', () => {
 
 describe('signedHeaders', () => {
   it('follows the standard', () => {
-    // The example of https://github.com/standard-webhooks/standard-webhooks
-    const key = Buffer.from('MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw', 'base64');
-    expect(secretOf(key)).toBe('whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw');
-    expect(
-      signedHeaders(
-        key,
-        'msg_p5jXN8AQM9LWM0D4loKWxJek',
-        '{"test": 2432232314}',
-        new Date(1614265330 * 1000),
-      ),
-    ).toEqual({
-      'Webhook-Id': 'msg_p5jXN8AQM9LWM0D4loKWxJek',
+    // As described on https://github.com/standard-webhooks/standard-webhooks
+    const key = randomBytes(32);
+    expect(secretOf(key)).toBe(`whsec_${key.toString('base64')}`);
+    const signature = createHmac('sha256', key)
+      .update('msg_1.1614265330.{"test": 1}')
+      .digest('base64');
+    expect(signedHeaders(key, 'msg_1', '{"test": 1}', new Date(1614265330 * 1000))).toEqual({
+      'Webhook-Id': 'msg_1',
       'Webhook-Timestamp': '1614265330',
-      'Webhook-Signature': 'v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=',
+      'Webhook-Signature': `v1,${signature}`,
     });
   });
 });
