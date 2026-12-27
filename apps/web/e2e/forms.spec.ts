@@ -13,7 +13,7 @@ test('a form can be built, filled in by anyone, and closed', async ({ page, brow
   const { id } = await table();
   await page.getByRole('link', { name: 'Forms', exact: true }).click();
   await page.getByRole('button', { name: 'Create a form' }).click();
-  await page.getByLabel('Form name').fill('Ask us anything');
+  await page.getByLabel('Name of the form').fill('Ask us anything');
   await page.getByRole('button', { name: 'Create form' }).click();
 
   const questions = page.getByRole('list', { name: 'Questions' }).getByRole('listitem');

@@ -22,7 +22,16 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 interface ItemMenuProps {
-  kind: 'workspace' | 'base' | 'table' | 'field' | 'view' | 'interface' | 'page' | 'form';
+  kind:
+    | 'workspace'
+    | 'base'
+    | 'table'
+    | 'field'
+    | 'view'
+    | 'interface'
+    | 'page'
+    | 'form'
+    | 'automation';
   name: string;
   /** What else is lost when this is deleted. */
   deleteWarning: string;

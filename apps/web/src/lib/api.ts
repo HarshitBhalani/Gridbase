@@ -1,6 +1,10 @@
 import {
   type AnswerInput,
   type Attachment,
+  type AutomationDetail,
+  type AutomationRun,
+  type CreateAutomationInput,
+  type UpdateAutomationInput,
   type ServerSettings,
   type CreateFormInput,
   type FormDetail,
@@ -114,6 +118,16 @@ export const api = {
       `${at('tables', tableId)}/files?name=${encodeURIComponent(file.name)}`,
       file,
     ),
+  listAutomations: (baseId: string) =>
+    request<AutomationDetail[]>('GET', `${at('bases', baseId)}/automations`),
+  createAutomation: (automation: CreateAutomationInput) =>
+    request<AutomationDetail>('POST', 'automations', automation),
+  updateAutomation: (id: string, changes: UpdateAutomationInput) =>
+    request<AutomationDetail>('PATCH', at('automations', id), changes),
+  listRuns: (id: string) => request<AutomationRun[]>('GET', `${at('automations', id)}/runs`),
+  testAutomation: (id: string) => request<AutomationRun>('POST', `${at('automations', id)}/test`),
+  repeatRun: (id: string, runId: string) =>
+    request<AutomationRun>('POST', `${at('automations', id)}/${at('runs', runId)}/repeat`),
   listForms: (baseId: string) => request<FormDetail[]>('GET', `${at('bases', baseId)}/forms`),
   createForm: (form: CreateFormInput) => request<FormDetail>('POST', 'forms', form),
   updateForm: (id: string, changes: UpdateFormInput) =>
@@ -176,7 +190,16 @@ export const api = {
     name: string,
   ) => request<unknown>('PATCH', at(kind, id), { name }),
   remove: (
-    kind: 'workspaces' | 'bases' | 'tables' | 'fields' | 'views' | 'interfaces' | 'pages' | 'forms',
+    kind:
+      | 'workspaces'
+      | 'bases'
+      | 'tables'
+      | 'fields'
+      | 'views'
+      | 'interfaces'
+      | 'pages'
+      | 'forms'
+      | 'automations',
     id: string,
   ) => request<void>('DELETE', at(kind, id)),
 };

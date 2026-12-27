@@ -19,7 +19,7 @@ import { ArrowLeft, ArrowRight, Copy, Trash2, X } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { FieldIcon } from '@/components/grid/field-icon';
 import { FilterEditor, SortEditor } from '@/components/grid/filter-editor';
-import { toFilter, toFilterDraft, type Filter } from '@/components/grid/view';
+import { sameFilter, toFilter, toFilterDraft } from '@/components/grid/view';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -337,9 +337,6 @@ function ShownFields({
     </>
   );
 }
-
-const sameFilter = (a: Filter | undefined, b: Filter | undefined) =>
-  JSON.stringify(toFilterDraft(a)) === JSON.stringify(toFilterDraft(b));
 
 /** Filter and sort order. */
 function Records({ element, fields, onChange }: FieldsProps<Source>) {

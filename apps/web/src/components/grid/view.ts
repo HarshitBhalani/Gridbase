@@ -86,6 +86,10 @@ export const toFilterDraft = (filter: Filter | undefined): FilterDraft => ({
   })),
 });
 
+/** The parts of a filter can come back from the server in another order. */
+export const sameFilter = (a: Filter | undefined, b: Filter | undefined) =>
+  JSON.stringify(toFilterDraft(a)) === JSON.stringify(toFilterDraft(b));
+
 /** Leaves out defaults, and fields that are gone. */
 export function toLayout({ layout }: ViewDraft, fields: Field[]): ViewLayout {
   const known = (id: string | undefined, type?: FieldType) =>

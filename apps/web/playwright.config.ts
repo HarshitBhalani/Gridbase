@@ -36,6 +36,8 @@ export default defineConfig({
         // Whatever .env says: the tests need accounts.
         ALLOW_SIGN_UP: 'true',
         FILES_DIR: join(tmpdir(), 'gridbase-browser-files'),
+        // The tests receive what automations send.
+        PRIVATE_WEBHOOKS: 'true',
       },
     },
     { command: 'pnpm start', url: 'http://localhost:3000/login' },

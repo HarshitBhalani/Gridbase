@@ -9,8 +9,7 @@ import type {
   TableSummary,
 } from '@gridbase/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ExternalLink, ListPlus, Menu, Plus, Trash2 } from 'lucide-react';
-import Link from 'next/link';
+import { ArrowDown, ArrowUp, ExternalLink, Menu, Plus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { FieldIcon } from '@/components/grid/field-icon';
@@ -18,6 +17,7 @@ import { tableQuery } from '@/components/interfaces/element-settings';
 import { ItemMenu } from '@/components/item-menu';
 import { QueryState } from '@/components/query-state';
 import { ShareDialog } from '@/components/share-dialog';
+import { SideList } from '@/components/side-list';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -29,7 +29,6 @@ import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
 import { useAutosave } from '@/lib/use-autosave';
 import { useSidebar } from '@/lib/use-sidebar';
-import { cn } from '@/lib/utils';
 import { FormView } from './form-view';
 import { formPath, NewFormDialog } from './new-form-dialog';
 
@@ -120,33 +119,19 @@ export function FormEditor({ baseId, tables, forms, form }: FormEditorProps) {
         </div>
       </div>
       <div className="relative flex min-h-0 flex-1">
-        <div {...sidebar.props}>
-          <aside className="flex w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-background p-2">
-            <Button
-              variant="ghost"
-              className="h-9 justify-start gap-2.5 px-2 font-normal"
-              onClick={() => setCreating(true)}
-            >
-              <ListPlus />
-              Create a form
-            </Button>
-            <nav aria-label="Forms" className="flex flex-col gap-0.5">
-              {forms.map(({ id, name }) => (
-                <Link
-                  key={id}
-                  href={formPath(baseId, id)}
-                  aria-current={id === form.id ? 'page' : undefined}
-                  className={cn(
-                    'truncate rounded-md px-2 py-2 text-sm outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50',
-                    id === form.id && 'bg-accent font-medium',
-                  )}
-                >
-                  {name}
-                </Link>
-              ))}
-            </nav>
-          </aside>
-        </div>
+        <SideList
+          sidebar={sidebar}
+          label="Forms"
+          items={forms.map(({ id, name, token }) => ({
+            id,
+            name,
+            href: formPath(baseId, id),
+            note: token ? undefined : 'Closed',
+          }))}
+          currentId={form.id}
+          createLabel="Create a form"
+          onCreate={() => setCreating(true)}
+        />
         <div className="min-w-0 flex-1 overflow-y-auto bg-muted/60 p-3 sm:p-8">
           <div className="relative mx-auto max-w-xl overflow-hidden rounded-2xl border bg-background p-5 shadow-sm sm:p-10">
             <QueryState query={table}>

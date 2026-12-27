@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 
 interface BaseShellProps {
   baseId: string;
-  tab: 'data' | 'interfaces' | 'forms' | 'api';
+  tab: 'data' | 'interfaces' | 'forms' | 'automations' | 'api';
   children: ReactNode;
 }
 
@@ -56,7 +56,7 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
       href={href}
       aria-current={tab === value ? 'page' : undefined}
       className={cn(
-        'flex items-center border-b-2 px-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+        'flex shrink-0 items-center border-b-2 px-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
         tab === value
           ? 'border-foreground font-medium'
           : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -99,11 +99,12 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
         </div>
         <nav
           aria-label="Base"
-          className="order-last flex h-9 w-full gap-5 sm:order-none sm:h-auto sm:w-auto sm:self-stretch"
+          className="order-last flex h-9 w-full justify-between gap-2 overflow-x-auto sm:order-none sm:h-auto sm:w-auto sm:gap-5 sm:self-stretch"
         >
           {part('data', 'Data', base ? baseLink(base) : `/app/bases/${baseId}`)}
           {part('interfaces', 'Interfaces', `/app/bases/${baseId}/interfaces`)}
           {part('forms', 'Forms', `/app/bases/${baseId}/forms`)}
+          {part('automations', 'Automations', `/app/bases/${baseId}/automations`)}
           {part('api', 'API', `/app/bases/${baseId}/api`)}
         </nav>
         <div className="flex items-center justify-end gap-1 sm:flex-1">

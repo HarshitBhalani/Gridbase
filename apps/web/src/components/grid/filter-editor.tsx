@@ -42,19 +42,24 @@ interface FilterEditorProps {
   fields: Field[];
   filter: FilterDraft;
   onChange: (filter: FilterDraft) => void;
+  /** Shown while there are no conditions. */
+  empty?: string;
 }
 
 /** The conditions that records have to match. */
-export function FilterEditor({ fields, filter, onChange }: FilterEditorProps) {
+export function FilterEditor({
+  fields,
+  filter,
+  onChange,
+  empty = 'Show only the records that match conditions.',
+}: FilterEditorProps) {
   const byId = new Map(fields.map((field) => [field.id, field]));
   const conditions = filter.conditions.filter(({ fieldId }) => byId.has(fieldId));
   const setConditions = (next: DraftCondition[]) =>
     onChange({ match: filter.match, conditions: next });
   return (
     <>
-      {conditions.length === 0 && (
-        <p className="text-muted-foreground">Show only the records that match conditions.</p>
-      )}
+      {conditions.length === 0 && <p className="text-muted-foreground">{empty}</p>}
       {conditions.length > 1 && (
         <label className="flex items-center gap-2">
           Records match
@@ -175,7 +180,8 @@ function ConditionRow({ fields, field, condition, number, onChange, onRemove }: 
       onChange({ ...condition, text: event.target.value }),
   };
   return (
-    <div className="flex items-center gap-2">
+    // Phones are too narrow for a single line.
+    <div className="flex items-center gap-2 max-sm:mb-2 max-sm:flex-wrap">
       <NativeSelect
         aria-label={`Field ${number}`}
         className="w-40"
