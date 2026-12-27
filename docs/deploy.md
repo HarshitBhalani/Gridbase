@@ -66,7 +66,7 @@ not confirm email addresses or reset passwords yet, so keep sign-up closed on a 
 ## Good to know
 
 - **Slow first request.** Render's free plan stops the API after 15 minutes without requests, and
-  the next one takes about a minute.
+  the next one takes about a minute. Automations that wait for another try go on then, too.
 - **Limits.** Neon's free plan has 1 GB of storage for each project. Render's gives 750 hours a
   month and 512 MB of memory. Plans change, so check their sites.
 - **Commercial use.** Vercel's [terms](https://vercel.com/legal/terms) allow the free Hobby plan

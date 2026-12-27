@@ -662,3 +662,69 @@ export interface InviteSummary {
   /** Whether they are in the workspace already. */
   joined: boolean;
 }
+
+export const MAX_AUTOMATIONS = 50;
+/** How often one automation can run in 24 hours. Also ends loops between programs. */
+export const AUTOMATION_RUNS_PER_DAY = 1000;
+export const RECORDS_PER_RUN = 100;
+
+export const AUTOMATION_EVENTS = ['created', 'changed', 'deleted'] as const;
+export type AutomationEvent = (typeof AUTOMATION_EVENTS)[number];
+
+export const automationSettingsInput = z.strictObject({
+  event: z.enum(AUTOMATION_EVENTS),
+  /** For "changed": only when one of these fields changes. Empty for any field. */
+  fieldIds: z.array(idParam).max(MAX_FIELDS),
+  /** Only for records that match. */
+  filter: recordViewInput.shape.filter,
+  /** Where the records are sent. Can be empty while the automation is off. */
+  url: z.union([
+    z.literal(''),
+    z.url({ protocol: /^https?$/, error: 'Enter an address that starts with https://' }).max(2000),
+  ]),
+});
+export type AutomationSettings = z.infer<typeof automationSettingsInput>;
+
+export const createAutomationInput = z.strictObject({ name, tableId: idParam });
+export type CreateAutomationInput = z.infer<typeof createAutomationInput>;
+export const updateAutomationInput = z
+  .strictObject({
+    name: name.optional(),
+    enabled: z.boolean().optional(),
+    settings: automationSettingsInput.optional(),
+  })
+  .refine(
+    (input) => Object.values(input).some((value) => value !== undefined),
+    'Nothing to change',
+  );
+export type UpdateAutomationInput = z.infer<typeof updateAutomationInput>;
+
+/** Sends records to another program when they change. */
+export interface AutomationDetail {
+  id: string;
+  name: string;
+  tableId: string;
+  enabled: boolean;
+  settings: AutomationSettings;
+  /** Proves to the receiver that a request comes from here. */
+  secret: string;
+  /** Whether it was turned off because it failed too often. */
+  stopped: boolean;
+}
+
+export interface AutomationRun {
+  id: string;
+  event: AutomationEvent;
+  test: boolean;
+  recordCount: number;
+  /** A run that failed is WAITING until it was tried for the last time. */
+  status: 'WAITING' | 'DONE' | 'FAILED';
+  attempts: number;
+  /** When it is tried next. */
+  nextAttemptAt: string | null;
+  /** The HTTP status of the last answer. */
+  answer: number | null;
+  /** What went wrong the last time. */
+  problem: string | null;
+  createdAt: string;
+}

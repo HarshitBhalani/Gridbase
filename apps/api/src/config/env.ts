@@ -26,6 +26,8 @@ const envSchema = z
     API_RATE_PER_SECOND: z.coerce.number().int().min(1).default(10),
     API_RATE_PER_DAY: z.coerce.number().int().min(1).default(10_000),
     API_WRONG_KEYS_PER_MINUTE: z.coerce.number().int().min(1).default(20),
+    /** Lets automations send to private addresses, which is only safe among people you trust. */
+    PRIVATE_WEBHOOKS: z.stringbool().optional(),
     /** Where files are kept: in a bucket that speaks the S3 protocol, or in a folder. */
     S3_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
     S3_BUCKET: z.string().min(1).optional(),
@@ -55,7 +57,11 @@ const envSchema = z
     }
   });
 
-export type Env = z.infer<typeof envSchema> & { port: number };
+export type Env = z.infer<typeof envSchema> & {
+  port: number;
+  /** Whether automations may send to this computer and to private networks. */
+  privateWebhooks: boolean;
+};
 
 export function parseEnv(source: NodeJS.ProcessEnv): Env {
   const result = envSchema.safeParse(source);
@@ -64,7 +70,13 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
     const problems = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
     throw new Error(`Invalid environment variables:\n${problems.join('\n')}`);
   }
-  return { ...result.data, port: result.data.PORT ?? result.data.API_PORT };
+  const { data } = result;
+  return {
+    ...data,
+    port: data.PORT ?? data.API_PORT,
+    // On a real server, strangers could use it to reach what only the server can reach.
+    privateWebhooks: data.PRIVATE_WEBHOOKS ?? data.NODE_ENV !== 'production',
+  };
 }
 
 export function loadEnv(): Env {

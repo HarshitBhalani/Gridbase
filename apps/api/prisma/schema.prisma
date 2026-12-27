@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -9,13 +8,13 @@ datasource db {
 }
 
 model User {
-  id            String    @id
+  id            String            @id
   name          String
   email         String
-  emailVerified Boolean   @default(false)
+  emailVerified Boolean           @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
   sessions      Session[]
   accounts      Account[]
   memberships   WorkspaceMember[]
@@ -126,12 +125,12 @@ model Invite {
 }
 
 model Base {
-  id          String    @id
+  id          String      @id
   workspaceId String
   name        String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   tables      Table[]
   apiKeys     ApiKey[]
   uses        BaseUse[]
@@ -157,19 +156,71 @@ model BaseUse {
 
 /// The records live in their own Postgres table, `data.<id>`. See src/tables/data-tables.ts.
 model Table {
-  id        String   @id
-  baseId    String
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  base      Base     @relation(fields: [baseId], references: [id], onDelete: Cascade)
-  fields    Field[]
-  views     View[]
-  forms     Form[]
-  files     File[]
+  id          String       @id
+  baseId      String
+  name        String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  base        Base         @relation(fields: [baseId], references: [id], onDelete: Cascade)
+  fields      Field[]
+  views       View[]
+  forms       Form[]
+  files       File[]
+  automations Automation[]
 
   @@index([baseId])
   @@map("table")
+}
+
+/// Sends records to another program when something happens to them.
+model Automation {
+  id          String          @id
+  tableId     String
+  name        String
+  enabled     Boolean         @default(false)
+  /// AutomationSettings in packages/shared
+  settings    Json
+  /// How many runs failed since the last one that worked.
+  failedInRow Int             @default(0)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  table       Table           @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  runs        AutomationRun[]
+
+  @@index([tableId])
+  @@map("automation")
+}
+
+enum RunStatus {
+  WAITING
+  DONE
+  FAILED
+}
+
+/// One request that an automation sends. Kept for a few days.
+model AutomationRun {
+  id            String     @id
+  seq           BigInt     @default(autoincrement())
+  automationId  String
+  /// AutomationEvent in packages/shared
+  event         String
+  recordIds     String[]
+  /// Started by hand, to see whether it works.
+  test          Boolean    @default(false)
+  status        RunStatus  @default(WAITING)
+  attempts      Int        @default(0)
+  /// Null once there is nothing left to do.
+  nextAttemptAt DateTime?  @default(now()) @db.Timestamptz(3)
+  /// The HTTP status of the last answer.
+  answer        Int?
+  problem       String?
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  automation    Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@index([automationId, seq])
+  @@index([nextAttemptAt])
+  @@index([createdAt])
+  @@map("automation_run")
 }
 
 /// What is known about a file. Cells of FILES fields refer to it, its content is in the file storage.
