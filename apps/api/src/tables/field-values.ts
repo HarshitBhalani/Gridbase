@@ -1,42 +1,50 @@
 import {
+  DEFAULT_RATING,
   idParam,
+  LINKS_PER_CELL,
   MAX_FILES_PER_CELL,
   MAX_TEXT_LENGTH,
+  personId,
   type Attachment,
   type CellValue,
-  type Choice,
   type Field,
   type FieldType,
+  type Reference,
 } from '@gridbase/shared';
 import { BadRequestException } from '@nestjs/common';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 import { z } from 'zod';
-import type { FieldModel } from '../generated/prisma/models.js';
 
-/** The Postgres column behind each field type. */
-export const columnTypes = {
+/** The Postgres column behind each field type. LINK and the computed types have none. */
+export const columnTypes: Partial<Record<FieldType, RawBuilder<unknown>>> = {
   TEXT: sql`text`,
   NUMBER: sql`double precision`,
   DATE: sql`date`,
+  DATETIME: sql`timestamptz`,
   CHECKBOX: sql`boolean not null default false`,
   SELECT: sql`text`,
+  MULTISELECT: sql`text[]`,
+  USER: sql`text`,
   FILES: sql`jsonb`,
-} satisfies Record<FieldType, unknown>;
-
-export const fieldSelect = {
-  id: true,
-  name: true,
-  type: true,
-  width: true,
-  choices: true,
-} as const;
-
-export function toField(row: Pick<FieldModel, keyof typeof fieldSelect>): Field {
-  return { ...row, choices: row.choices as unknown as Choice[] };
-}
+};
 
 const emptyToNull = (value: string | null) => value || null;
+const listToNull = <T>(list: T[] | null) => (list?.length ? list : null);
+const isUnique = (list: { id: string }[]) => new Set(list.map(({ id }) => id)).size === list.length;
 
+// Postgres has no year 0, and texts with longer years are not sorted like the others.
+const DATE = 'Use a date like 2026-12-31';
+const isDate = (date: string) => /^\d{4}-/.test(date) && !date.startsWith('0000');
+export const dateValue = z.iso.date(DATE).refine(isDate, DATE);
+const TIME = 'Use a date with time like 2026-12-31T09:30:00Z';
+/** Kept in UTC, whatever time zone it is given in. */
+export const timeValue = z.iso
+  .datetime({ offset: true, error: TIME })
+  .transform((time) => new Date(time))
+  .refine((time) => !Number.isNaN(time.getTime()) && isDate(time.toISOString()), TIME)
+  .transform((time) => time.toISOString());
+
+/** Checks a value for a cell. Empty ones come out as null, and as false for a checkbox. */
 export function valueSchema(field: Field): z.ZodType<CellValue> {
   switch (field.type) {
     case 'TEXT':
@@ -46,37 +54,62 @@ export function valueSchema(field: Field): z.ZodType<CellValue> {
         .refine((text) => !text.includes('\0'), 'Contains a character that cannot be stored')
         .nullable()
         .transform(emptyToNull);
-    case 'NUMBER':
-      return z.number().nullable();
+    case 'NUMBER': {
+      const { format, max = DEFAULT_RATING } = field.options;
+      if (format !== 'rating') return z.number().nullable();
+      const problem = `Use a whole number from 1 to ${max}`;
+      return z
+        .int(problem)
+        .min(0, problem)
+        .max(max, problem)
+        .nullable()
+        .transform((stars) => stars || null);
+    }
     case 'DATE':
-      // Postgres has no year 0.
-      return z.iso
-        .date('Use a date like 2026-12-31')
-        .refine((date) => !date.startsWith('0000'), 'Use a date like 2026-12-31')
-        .nullable();
+      return dateValue.nullable();
+    case 'DATETIME':
+      return timeValue.nullable();
     case 'CHECKBOX':
       return z
         .boolean()
         .nullable()
         .transform((checked) => checked ?? false);
     case 'SELECT':
+      return choiceOf(field).nullable();
+    case 'MULTISELECT':
       return z
-        .string()
-        .refine((id) => field.choices.some((choice) => choice.id === id), 'Unknown choice')
-        .nullable();
+        .array(choiceOf(field), 'Use a list of choices')
+        .refine((ids) => new Set(ids).size === ids.length, 'Use each choice once')
+        .nullable()
+        .transform(listToNull);
+    case 'USER':
+      // The name is filled in later, like everything else about records, people and files.
+      return z
+        .object({ id: personId }, 'Use a person like { "id": "..." }')
+        .nullable() as z.ZodType<Reference | null>;
+    case 'LINK': {
+      const max = field.options.single ? 1 : LINKS_PER_CELL;
+      return z
+        .array(z.object({ id: idParam }), 'Use a list of records like [{ "id": "rec_..." }]')
+        .max(max, max === 1 ? 'Link one record only' : `Link up to ${max} records`)
+        .refine(isUnique, 'Link each record once')
+        .nullable()
+        .transform((records) => listToNull(records as Reference[] | null));
+    }
     case 'FILES':
-      // Everything but the ID is filled in later, from what is known about the file.
       return z
         .array(z.object({ id: idParam }), 'Use a list of files like [{ "id": "file_..." }]')
         .max(MAX_FILES_PER_CELL, `Use up to ${MAX_FILES_PER_CELL} files`)
-        .refine(
-          (files) => new Set(files.map(({ id }) => id)).size === files.length,
-          'Add each file once',
-        )
+        .refine(isUnique, 'Add each file once')
         .nullable()
-        .transform((files) => (files?.length ? (files as Attachment[]) : null));
+        .transform((files) => listToNull(files as Attachment[] | null));
+    default:
+      return z.never('Gridbase works this out, so it cannot be changed');
   }
 }
+
+export const choiceOf = ({ choices }: Pick<Field, 'choices'>) =>
+  z.string().refine((id) => choices.some((choice) => choice.id === id), 'Unknown choice');
 
 export type ValueParser = (values: Record<string, unknown>) => Record<string, CellValue>;
 

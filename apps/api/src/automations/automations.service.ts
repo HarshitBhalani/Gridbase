@@ -1,10 +1,13 @@
 import {
+  can,
   MAX_AUTOMATIONS,
   type AutomationDetail,
   type AutomationRun,
   type AutomationSettings,
   type CreateAutomationInput,
+  type Right,
   type UpdateAutomationInput,
+  isComputed,
 } from '@gridbase/shared';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { newId } from '../common/id.js';
@@ -16,6 +19,7 @@ import type { AutomationModel, AutomationRunModel } from '../generated/prisma/mo
 import { matching } from '../tables/record-query.js';
 import { RecordsService } from '../tables/records.service.js';
 import { TablesService } from '../tables/tables.service.js';
+import { requireBase, tablesOf } from '../workspaces/roles.js';
 import { cancelWaiting, Dispatcher, MAX_FAILED_IN_ROW } from './dispatcher.js';
 import { secretOf, webhookKey } from './webhook.js';
 
@@ -30,10 +34,13 @@ const detail = {
   failedInRow: true,
 } as const;
 
-const memberOf = (userId: string) => ({ workspace: { members: { some: { userId } } } });
 const toJson = (settings: AutomationSettings) => settings as unknown as Prisma.InputJsonObject;
+const hostOf = (url: string) => url && `${new URL(url).origin}/…`;
 
-/** As in WorkspacesService, anything the user may not see is reported as "not found". */
+/**
+ * As in WorkspacesService, anything the user may not see is reported as "not found". Everyone in
+ * the workspace can see automations, and those who build the base can change them.
+ */
 @Injectable()
 export class AutomationsService {
   constructor(
@@ -45,23 +52,29 @@ export class AutomationsService {
   ) {}
 
   async list(userId: string, baseId: string): Promise<AutomationDetail[]> {
-    const base = await this.prisma.base.findFirst({
-      where: { id: baseId, ...memberOf(userId) },
-      select: { id: true },
-    });
-    if (!base) throw new NotFoundException('Base not found');
+    const { role } = await requireBase(this.prisma, userId, baseId);
     const automations = await this.prisma.automation.findMany({
-      where: { table: { baseId } },
+      where: { table: { baseId, deletedAt: null } },
       select: detail,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    return automations.map((automation) => this.toDetail(automation));
+    const details = automations.map((automation) => this.toDetail(automation));
+    if (can(role, 'build')) return details;
+    // Whoever knows the secret can send records that look as if they came from here, and many
+    // services take messages from everyone who knows the whole address.
+    return details.map((automation) => ({
+      ...automation,
+      settings: { ...automation.settings, url: hostOf(automation.settings.url) },
+      secret: null,
+    }));
   }
 
   /** It starts turned off, because it does not know yet where to send records. */
   async create(userId: string, { name, tableId }: CreateAutomationInput) {
-    const { baseId } = await this.tables.get({ userId }, tableId);
-    const count = await this.prisma.automation.count({ where: { table: { baseId } } });
+    const { baseId } = (await this.tables.find({ userId }, tableId, 'build')).table;
+    const count = await this.prisma.automation.count({
+      where: { table: { baseId, deletedAt: null } },
+    });
     if (count >= MAX_AUTOMATIONS) {
       throw new BadRequestException(`A base can have up to ${MAX_AUTOMATIONS} automations`);
     }
@@ -97,7 +110,7 @@ export class AutomationsService {
   }
 
   async listRuns(userId: string, id: string): Promise<AutomationRun[]> {
-    await this.find(userId, id);
+    await this.find(userId, id, 'read');
     const runs = await this.prisma.automationRun.findMany({
       where: { automationId: id },
       orderBy: { seq: 'desc' },
@@ -151,21 +164,31 @@ export class AutomationsService {
     if (!this.env.privateWebhooks && !url.startsWith('https:')) {
       throw new BadRequestException('Enter an address that starts with https://');
     }
-    const { fields } = await this.tables.get({ userId }, tableId);
+    const { table, sql } = await this.tables.open({ userId }, tableId);
     // Fails when a condition does not fit the fields.
-    matching(fields, { filter });
-    if (fieldIds.some((fieldId) => !fields.some((field) => field.id === fieldId))) {
+    matching(sql, { filter });
+    const watched = fieldIds.map((id) => table.fields.find((field) => field.id === id));
+    // They change with the fields that they are worked out from, which can be in other records.
+    const computed = watched.find((field) => field && isComputed(field.type));
+    if (computed) {
+      throw new BadRequestException(
+        `"${computed.name}" is calculated. Watch the fields that it is calculated from.`,
+      );
+    }
+    if (watched.includes(undefined)) {
       throw new BadRequestException('A field that this automation watches is gone');
     }
   }
 
-  private async find(userId: string, id: string) {
+  private async find(userId: string, id: string, right: Right = 'build') {
     const automation = await this.prisma.automation.findFirst({
-      where: { id, table: { base: memberOf(userId) } },
-      select: detail,
+      where: { id, table: tablesOf(userId) },
+      select: { ...detail, table: { select: { baseId: true } } },
     });
     if (!automation) throw new NotFoundException('Automation not found');
-    return this.toDetail(automation);
+    const { table, ...found } = automation;
+    await requireBase(this.prisma, userId, table.baseId, right);
+    return this.toDetail(found);
   }
 
   private toDetail({

@@ -4,6 +4,7 @@ import { FileCleaner } from '../src/files/file-cleaner.js';
 import { STORAGE } from '../src/files/files.service.js';
 import type { Storage } from '../src/files/storage.js';
 import { PrismaService } from '../src/database/prisma.service.js';
+import { TrashService } from '../src/trash/trash.service.js';
 import { apiClient, newBase } from './support/api-key.js';
 import { newClient, signedInClient, startApp, type TestClient } from './support/app.js';
 
@@ -122,7 +123,7 @@ describe('Files', () => {
     expect(await find({ filter: filter('isNotEmpty') })).toEqual([created[0].id]);
     expect(await find({ filter: filter('isEmpty') })).toHaveLength(1);
     expect(await find({ filter: filter('is') })).toMatch(/does not work/);
-    expect(await find({ sort: [{ fieldId }] })).toBe('Photos: Files cannot be sorted');
+    expect(await find({ sort: [{ fieldId }] })).toBe('Photos: This cannot be sorted');
   });
 
   it('works through the public API, with links that open without a key', async () => {
@@ -228,8 +229,31 @@ describe('Files', () => {
 
     await owner.delete(`/api/tables/${tableId}`).expect(204);
     await owner.get(`/api/files/${used!.id}`).expect(404);
+    // Everything in the trash can come back, with its files.
+    await cleaner.run();
+    await aDayLater();
+    expect(await kept()).toEqual(['trashed', 'used']);
+    await app.get(TrashService).removeTable(tableId);
     await cleaner.run();
     expect(await kept()).toEqual([]);
+  });
+
+  it('keeps the files of deleted fields and bases until they are gone for good', async () => {
+    const prisma = app.get(PrismaService);
+    const count = async (tableId: string) => {
+      await app.get(FileCleaner).run();
+      return prisma.file.count({ where: { tableId, unusedSince: null } });
+    };
+    for (const kind of ['fields', 'bases'] as const) {
+      const { baseId, tableId, fieldId, save } = await newTable();
+      const { body: file } = await upload(owner, tableId, 'a.txt', 'a').expect(201);
+      await save(undefined, [file]).expect(201);
+      await owner.delete(`/api/${kind}/${kind === 'bases' ? baseId : fieldId}`).expect(204);
+      expect(await count(tableId)).toBe(1);
+      const trash = app.get(TrashService);
+      await (kind === 'bases' ? trash.removeBase(baseId) : trash.removeField(fieldId));
+      expect(await count(tableId)).toBe(0);
+    }
   });
 
   it('tells the web app how large files can be', async () => {

@@ -1,10 +1,11 @@
-import type {
-  AiModel,
-  AiSettings,
-  BasePlan,
-  ConnectAiInput,
-  FilledCells,
-  FillInput,
+import {
+  can,
+  type AiModel,
+  type AiSettings,
+  type BasePlan,
+  type ConnectAiInput,
+  type FilledCells,
+  type FillInput,
 } from '@gridbase/shared';
 import {
   BadRequestException,
@@ -43,7 +44,7 @@ export class AiService {
   ) {}
 
   async get(userId: string, workspaceId: string): Promise<AiSettings> {
-    const canChange = (await roleOf(this.prisma, userId, workspaceId)) === 'OWNER';
+    const canChange = can(await roleOf(this.prisma, userId, workspaceId), 'manage');
     const found = await this.find(workspaceId);
     return {
       connection: found && { model: found.model, hint: canChange ? found.key.slice(-4) : null },
@@ -78,7 +79,7 @@ export class AiService {
     description: string,
     signal: AbortSignal,
   ): Promise<BasePlan> {
-    await roleOf(this.prisma, userId, workspaceId);
+    await roleOf(this.prisma, userId, workspaceId, 'build');
     const connection = await this.connection(workspaceId);
     const today = new Date().toISOString().slice(0, 10);
     const answer = await this.claude.ask(connection, planQuestion(description, today), signal);
@@ -93,7 +94,7 @@ export class AiService {
     { fieldId, instruction, readFieldIds, recordIds }: FillInput,
     signal: AbortSignal,
   ): Promise<FilledCells> {
-    const { baseId, name, fields } = await this.tables.get({ userId }, tableId);
+    const { baseId, name, fields } = await this.tables.get({ userId }, tableId, 'edit');
     const byId = new Map(fields.map((field) => [field.id, field]));
     const field = byId.get(fieldId);
     const read = readFieldIds.map((id) => byId.get(id));

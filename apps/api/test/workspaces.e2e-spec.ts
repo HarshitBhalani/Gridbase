@@ -1,4 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Pool } from 'pg';
+import { PG_POOL } from '../src/database/pg-pool.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { signedInClient, startApp, type TestClient } from './support/app.js';
 
@@ -50,6 +52,7 @@ describe('workspaces, bases and tables', () => {
       name: 'CRM',
       workspaceId,
       tables: [{ id: tableId, name: 'Clients' }],
+      role: 'OWNER',
     });
   });
 
@@ -63,6 +66,7 @@ describe('workspaces, bases and tables', () => {
       name: 'CRM',
       workspaceId,
       tables: [{ id: tableId, name: 'Clients' }],
+      role: 'OWNER',
       openedAt: null,
       starred: false,
     });
@@ -79,9 +83,10 @@ describe('workspaces, bases and tables', () => {
     await other.put(use).send({ starred: true }).expect(404);
     expect((await other.get('/api/bases').expect(200)).body).toEqual([]);
 
-    // The marks go away with the base.
+    // It is in the trash then.
     await person.delete(`/api/bases/${second.baseId}`).expect(204);
     expect(await home()).toEqual([base(first)]);
+    await person.put(use).send({ starred: false }).expect(404);
   });
 
   it('renames and deletes', async () => {
@@ -94,8 +99,17 @@ describe('workspaces, bases and tables', () => {
     const base = await owner.get(`/api/bases/${baseId}`).expect(200);
     expect(base.body.tables).toEqual([]);
     await owner.delete(`/api/bases/${baseId}`).expect(204);
+    await owner.get(`/api/bases/${baseId}`).expect(404);
+    await owner.delete(`/api/bases/${baseId}`).expect(404);
+    expect((await owner.get(`/api/workspaces/${workspaceId}`).expect(200)).body.bases).toEqual([]);
+
+    // A workspace is gone for good, together with what is in its trash.
     await owner.delete(`/api/workspaces/${workspaceId}`).expect(204);
     await owner.get(`/api/workspaces/${workspaceId}`).expect(404);
+    const { rows } = await app
+      .get<Pool>(PG_POOL)
+      .query(`SELECT FROM pg_tables WHERE schemaname = 'data' AND tablename = $1`, [tableId]);
+    expect(rows).toEqual([]);
   });
 
   it('hides everything from other users', async () => {
@@ -118,13 +132,13 @@ describe('workspaces, bases and tables', () => {
     expect(base.body).toMatchObject({ name: 'CRM', tables: [{ id: tableId, name: 'Clients' }] });
   });
 
-  it('lets members work in a workspace but not rename or delete it', async () => {
+  it('lets creators work in a workspace but not rename or delete it', async () => {
     const { workspaceId } = await createAll(owner);
     const member = await signedInClient(app);
     const prisma = app.get(PrismaService);
     const user = await prisma.user.findUniqueOrThrow({ where: { email: member.email } });
     await prisma.workspaceMember.create({
-      data: { workspaceId, userId: user.id, role: 'MEMBER' },
+      data: { workspaceId, userId: user.id, role: 'CREATOR' },
     });
 
     await member.get(`/api/workspaces/${workspaceId}`).expect(200);

@@ -15,6 +15,7 @@ import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { TablesService, type Scope } from '../tables/tables.service.js';
+import { inUse, tablesOf } from '../workspaces/roles.js';
 import { readContent, typeOf } from './content.js';
 import type { Storage } from './storage.js';
 
@@ -23,6 +24,9 @@ export const STORAGE = Symbol('STORAGE');
 const MB = 1_000_000;
 const HOUR = 60 * 60;
 const attachment = { id: true, name: true, type: true, size: true } as const;
+
+const isFiles = (value: CellValue): value is Attachment[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'object' && 'size' in item);
 
 export interface OpenedFile {
   file: Attachment;
@@ -50,7 +54,7 @@ export class FilesService {
     if (!this.storage || !this.maxBytes) {
       throw new ForbiddenException('This server has no storage for files');
     }
-    const { baseId } = await this.tables.get(scope, tableId);
+    const { baseId } = (await this.tables.find(scope, tableId, 'edit')).table;
     const content = await readContent(body, this.maxBytes);
     if (content.length === 0) throw new BadRequestException('This file is empty');
     await this.requireSpace(baseId, content.length);
@@ -70,10 +74,7 @@ export class FilesService {
   }
 
   open(userId: string, id: string): Promise<OpenedFile> {
-    return this.read({
-      id,
-      table: { base: { workspace: { members: { some: { userId } } } } },
-    });
+    return this.read({ id, table: tablesOf(userId) });
   }
 
   /** For whoever has a link made by `withLink`. */
@@ -84,7 +85,7 @@ export class FilesService {
     if (!valid || Number(expires) < Date.now() / 1000) {
       throw new ForbiddenException('This link no longer works');
     }
-    return this.read({ id, tableId: { not: null } });
+    return this.read({ id, table: inUse });
   }
 
   /** The link works for one to two hours, and stays the same for an hour so browsers can cache. */
@@ -96,7 +97,7 @@ export class FilesService {
 
   /** Adds links to the files of a cell, and leaves other values as they are. */
   withLinks(value: CellValue, origin?: string): CellValue {
-    return Array.isArray(value) ? value.map((file) => this.withLink(file, origin)) : value;
+    return isFiles(value) ? value.map((file) => this.withLink(file, origin)) : value;
   }
 
   private async read(where: Prisma.FileWhereInput): Promise<OpenedFile> {

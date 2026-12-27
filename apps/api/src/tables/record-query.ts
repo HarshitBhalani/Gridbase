@@ -1,17 +1,18 @@
 import {
-  FILTER_OPERATORS,
+  canSort,
   needsValue,
-  type CellValue,
+  operatorsOf,
+  valueTypeOf,
   type Field,
   type FilterCondition,
-  type FilterOperator,
   type RecordQuery,
   type RecordView,
 } from '@gridbase/shared';
 import { BadRequestException } from '@nestjs/common';
 import { sql, type RawBuilder, type SqlBool } from 'kysely';
 import { z } from 'zod';
-import { valueSchema } from './field-values.js';
+import { choiceOf, dateValue, timeValue } from './field-values.js';
+import { COMPARED_DIGITS, type TableSql } from './table-sql.js';
 
 type Condition = RawBuilder<SqlBool>;
 
@@ -20,107 +21,193 @@ const all = (conditions: Condition[]): Condition =>
 const any = (conditions: Condition[]): Condition =>
   conditions.length > 0 ? sql`(${sql.join(conditions, sql` or `)})` : sql`false`;
 
-/** Matches records that fit the search, the filter and the range of dates. */
-export function matching(fields: Field[], { search, filter, within }: RecordQuery): Condition {
-  const conditions: Condition[] = [];
-  if (search) conditions.push(any(fields.flatMap((field) => containsText(field, search))));
-  if (filter && filter.conditions.length > 0) {
-    const parts = filter.conditions.map((condition) => compare(fields, condition));
-    conditions.push(filter.match === 'any' ? any(parts) : all(parts));
-  }
-  if (within) {
-    const { fieldId, from, to } = within;
-    conditions.push(
-      compare(fields, { fieldId, operator: 'gte', value: from }),
-      compare(fields, { fieldId, operator: 'lte', value: to }),
+/**
+ * How long the SQL of a filter and of a sort order may get. Building it takes time too, and Postgres
+ * takes no more than 65,535 values at once.
+ */
+const MAX_FILTER_SIZE = 15_000;
+const MAX_SORT_SIZE = 2000;
+
+function limitSize(table: TableSql, fields: Field[], max: number) {
+  if (table.sizeOf(fields) > max) {
+    throw new BadRequestException(
+      'These fields build on too long calculations. Use fewer of them.',
     );
   }
+}
+
+/** Matches records that fit the search, the filter and the range of dates. */
+export function matching(
+  table: TableSql,
+  { search, filter, within, timeZone = 'UTC' }: RecordQuery,
+): Condition {
+  const filtered = filter?.conditions.map(({ fieldId }) => findField(table, fieldId)) ?? [];
+  limitSize(table, [...(search ? table.fields : []), ...filtered], MAX_FILTER_SIZE);
+  const conditions: Condition[] = [];
+  if (search) {
+    conditions.push(any(table.fields.flatMap((field) => hasText(table, field, search, timeZone))));
+  }
+  if (filter && filter.conditions.length > 0) {
+    const parts = filter.conditions.map((condition) => compare(table, condition));
+    conditions.push(filter.match === 'any' ? any(parts) : all(parts));
+  }
+  if (within) conditions.push(inRange(table, within));
   return all(conditions);
 }
 
 /** Case is ignored, and % and _ have no special meaning. */
 const pattern = (text: string) => text.replaceAll(/[\\%_]/g, String.raw`\$&`);
 
-function containsText(field: Field, text: string): Condition[] {
-  const column = sql.ref(field.id);
-  const like = `%${pattern(text)}%`;
-  switch (field.type) {
-    case 'TEXT':
-      return [sql`${column} ilike ${like}`];
-    case 'NUMBER':
-      return [sql`${column}::text ilike ${like}`];
-    case 'DATE':
-      return [sql`to_char(${column}, 'YYYY-MM-DD') like ${like}`];
-    case 'SELECT': {
+function hasText(table: TableSql, field: Field, text: string, timeZone: string): Condition[] {
+  const type = valueTypeOf(field);
+  const like = sql`ilike ${`%${pattern(text)}%`}`;
+  switch (type) {
+    case 'CHECKBOX':
+    case 'BUTTON':
+      return [];
+    case 'SELECT':
+    case 'MULTISELECT': {
       const wanted = text.toLowerCase();
       const ids = field.choices
         .filter(({ name }) => name.toLowerCase().includes(wanted))
         .map(({ id }) => id);
-      return ids.length > 0 ? [sql`${column} = any(${ids}::text[])`] : [];
+      if (ids.length === 0) return [];
+      return type === 'SELECT'
+        ? [sql`${table.cell(field)} = any(${ids}::text[])`]
+        : [sql`${table.cell(field)} && ${ids}::text[]`];
     }
-    case 'FILES':
-      return [sql`jsonb_path_query_array(${column}, '$[*].name')::text ilike ${like}`];
-    case 'CHECKBOX':
-      return [];
+    case 'DATETIME':
+      return [
+        sql`to_char(${table.value(field)} at time zone ${timeZone}, 'YYYY-MM-DD HH24:MI') ${like}`,
+      ];
+    default:
+      return [sql`${table.text(field)} ${like}`];
   }
 }
 
+function inRange(table: TableSql, { fieldId, from, to }: NonNullable<RecordQuery['within']>) {
+  const field = findField(table, fieldId);
+  const value = table.value(field);
+  switch (valueTypeOf(field)) {
+    case 'DATE':
+      return sql<SqlBool>`${value} between ${dateOf(field, from)}::date and ${dateOf(field, to)}::date`;
+    case 'DATETIME':
+      // A day more on both sides: what belongs to a day depends on the time zone of the reader.
+      return sql<SqlBool>`${value} between ${dateOf(field, from)}::date - interval '1 day'
+        and ${dateOf(field, to)}::date + interval '2 days'`;
+    default:
+      throw new BadRequestException(`${field.name}: This field has no dates`);
+  }
+}
+
+const dateOf = (field: Field, date: string) => read(field, dateValue, date);
+
 const symbols = { gt: sql`>`, gte: sql`>=`, lt: sql`<`, lte: sql`<=` };
 
-function compare(fields: Field[], { fieldId, operator, value }: FilterCondition): Condition {
-  const field = findField(fields, fieldId);
-  const allowed: readonly FilterOperator[] = FILTER_OPERATORS[field.type];
-  if (!allowed.includes(operator)) {
+function compare(table: TableSql, { fieldId, operator, value }: FilterCondition): Condition {
+  const field = findField(table, fieldId);
+  // Its cells are empty only because they cannot be worked out, which is no reason to match.
+  if (field.result?.problem) return sql`false`;
+  if (!operatorsOf(field).includes(operator)) {
     throw new BadRequestException(`${field.name}: "${operator}" does not work for this field type`);
   }
-  const column = sql.ref(field.id);
   if (!needsValue(operator)) {
     if (value !== undefined) {
       throw new BadRequestException(`${field.name}: "${operator}" takes no value`);
     }
-    return operator === 'isEmpty' ? sql`${column} is null` : sql`${column} is not null`;
+    const empty = table.isEmpty(field);
+    return operator === 'isEmpty' ? empty : sql`not (${empty})`;
   }
 
-  const result = valueSchema(field).safeParse(value);
-  if (!result.success || result.data === null) {
-    const reason = result.error?.issues[0]?.message ?? 'Enter a value to compare with';
-    throw new BadRequestException(`${field.name}: ${reason}`);
-  }
-  const wanted = cast(field, result.data);
   // An empty cell is not the wanted value, so "not" conditions include it.
   switch (operator) {
     case 'contains':
-      return sql`${column} ilike ${`%${pattern(String(value))}%`}`;
+      return contains(table, field, value);
     case 'notContains':
-      return sql`${column} ilike ${`%${pattern(String(value))}%`} is not true`;
+      return sql`(${contains(table, field, value)}) is not true`;
     case 'is':
-    case 'isNot': {
-      const same =
-        field.type === 'TEXT'
-          ? sql`${column} ilike ${pattern(String(value))}`
-          : sql`${column} = ${wanted}`;
-      return operator === 'is' ? sql`${same}` : sql`(${same}) is not true`;
+      return equals(table, field, value);
+    case 'isNot':
+      return sql`(${equals(table, field, value)}) is not true`;
+    default: {
+      const { by, wanted } = comparable(table, field, value);
+      return sql`${by} ${symbols[operator as keyof typeof symbols]} ${wanted}`;
     }
-    default:
-      return sql`${column} ${symbols[operator as keyof typeof symbols]} ${wanted}`;
   }
 }
 
-function cast(field: Field, value: CellValue) {
-  switch (field.type) {
-    case 'NUMBER':
-      return sql`${value}::double precision`;
+function contains(table: TableSql, field: Field, value: unknown): Condition {
+  if (valueTypeOf(field) === 'MULTISELECT') {
+    return sql`${read(field, choiceOf(field), value)} = any(${table.cell(field)})`;
+  }
+  return sql`${table.text(field)} ilike ${`%${pattern(read(field, someText, value))}%`}`;
+}
+
+function equals(table: TableSql, field: Field, value: unknown): Condition {
+  switch (valueTypeOf(field)) {
+    case 'TEXT':
+      return sql`${table.text(field)} ilike ${pattern(read(field, someText, value))}`;
+    case 'REFERENCE':
+      return table.pointsTo(field, read(field, someText, value));
+    default: {
+      const { by, wanted } = comparable(table, field, value);
+      return sql`${by} = ${wanted}`;
+    }
+  }
+}
+
+/** What a cell is compared by, and the given value in the same type. */
+function comparable(table: TableSql, field: Field, value: unknown) {
+  const by = comparedBy(table, field);
+  switch (valueTypeOf(field)) {
+    case 'NUMBER': {
+      const number = read(field, z.number(), value);
+      return {
+        by,
+        wanted:
+          field.type === 'NUMBER'
+            ? sql`${number}::double precision`
+            : sql`round(${String(number)}::numeric, ${sql.lit(COMPARED_DIGITS)})`,
+      };
+    }
     case 'DATE':
-      return sql`${value}::date`;
+      return { by, wanted: sql`${read(field, dateValue, value)}::date` };
+    case 'DATETIME':
+      return { by, wanted: sql`${read(field, timeValue, value)}::timestamptz` };
     case 'CHECKBOX':
-      return sql`${value}::boolean`;
+      return { by, wanted: sql`${read(field, z.boolean(), value)}::boolean` };
     default:
-      return sql`${value}::text`;
+      return { by, wanted: sql`${read(field, choiceOf(field), value)}::text` };
   }
 }
 
-function findField(fields: Field[], fieldId: string): Field {
-  const field = fields.find(({ id }) => id === fieldId);
+/**
+ * Numbers that people typed are compared as they are stored, which is fast. Calculated ones have
+ * more digits than anybody sees, such as 0.33333333333333333333.
+ */
+function comparedBy(table: TableSql, field: Field): RawBuilder<unknown> {
+  if (field.type === 'NUMBER') return table.cell(field);
+  const value = table.value(field);
+  return valueTypeOf(field) === 'NUMBER'
+    ? sql`round(${value}, ${sql.lit(COMPARED_DIGITS)})`
+    : value;
+}
+
+const NO_VALUE = 'Enter a value to compare with';
+const someText = z
+  .string(NO_VALUE)
+  .min(1, NO_VALUE)
+  .refine((text) => !text.includes('\0'), 'Contains a character that is never found');
+
+function read<T>(field: Field, schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value ?? undefined);
+  if (result.success) return result.data;
+  const reason = value === undefined ? NO_VALUE : result.error.issues[0]!.message;
+  throw new BadRequestException(`${field.name}: ${reason}`);
+}
+
+function findField(table: TableSql, fieldId: string): Field {
+  const field = table.fields.find(({ id }) => id === fieldId);
   if (!field) throw new BadRequestException(`Unknown field: ${fieldId}`);
   return field;
 }
@@ -139,47 +226,57 @@ interface SortKey {
   equals: (value: unknown) => Condition;
 }
 
-export function sortKeys(fields: Field[], sort: RecordView['sort'] = []): SortKey[] {
+export function sortKeys(table: TableSql, sort: RecordView['sort'] = []): SortKey[] {
+  limitSize(
+    table,
+    sort.map(({ fieldId }) => findField(table, fieldId)),
+    MAX_SORT_SIZE,
+  );
   return sort.map(({ fieldId, direction }) => {
-    const field = findField(fields, fieldId);
-    const column = sql.ref(field.id);
-    let expression: RawBuilder<unknown>;
-    let compared: RawBuilder<unknown>;
+    const field = findField(table, fieldId);
+    if (!canSort(field)) throw new BadRequestException(`${field.name}: This cannot be sorted`);
+    let compared = comparedBy(table, field);
+    let expression = compared;
     let type: RawBuilder<unknown>;
     let value: z.ZodType<string | number | boolean>;
-    switch (field.type) {
-      case 'TEXT':
-        expression = sql`left(${column}, ${sql.lit(SORTED_TEXT_LENGTH)})`;
-        // Sorts "item 2" before "item 10", and "apple" next to "Apple".
-        compared = sql`${expression} collate data.natural`;
-        type = sql`text`;
-        value = z.string();
-        break;
+    switch (valueTypeOf(field)) {
       case 'NUMBER':
-        compared = expression = sql`${column}`;
-        type = sql`double precision`;
-        value = z.number();
+        if (field.type === 'NUMBER') {
+          type = sql`double precision`;
+          value = z.number();
+        } else {
+          expression = sql`${compared}::text`;
+          type = sql`numeric`;
+          value = z.string().regex(/^-?\d{1,1000}(\.\d{1,20})?$/);
+        }
         break;
       case 'DATE':
-        expression = sql`to_char(${column}, 'YYYY-MM-DD')`;
-        compared = sql`${column}`;
+        expression = sql`to_char(${compared}, 'YYYY-MM-DD')`;
         type = sql`date`;
-        value = z.iso.date();
+        value = dateValue;
+        break;
+      case 'DATETIME':
+        expression = sql`to_char(${compared} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+        type = sql`timestamptz`;
+        value = z.iso.datetime({ precision: 6 }).refine((time) => !time.startsWith('0000'));
         break;
       case 'CHECKBOX':
-        compared = expression = sql`${column}`;
         type = sql`boolean`;
         value = z.boolean();
         break;
       case 'SELECT':
         // In the order in which the choices are listed.
-        compared =
-          expression = sql`array_position(${field.choices.map(({ id }) => id)}::text[], ${column})`;
+        compared = sql`array_position(${field.choices.map(({ id }) => id)}::text[], ${compared})`;
+        expression = compared;
         type = sql`int`;
         value = z.int32();
         break;
-      case 'FILES':
-        throw new BadRequestException(`${field.name}: Files cannot be sorted`);
+      default:
+        expression = sql`left(${table.text(field)}, ${sql.lit(SORTED_TEXT_LENGTH)})`;
+        // Sorts "item 2" before "item 10", and "apple" next to "Apple".
+        compared = sql`${expression} collate data.natural`;
+        type = sql`text`;
+        value = z.string().refine((text) => !text.includes('\0'));
     }
     const symbol = direction === 'asc' ? sql`>` : sql`<`;
     return {

@@ -1,4 +1,5 @@
 import {
+  can,
   MAX_INTERFACES,
   MAX_PAGES,
   type CreatePageInput,
@@ -10,6 +11,7 @@ import {
   type PageDetail,
   type PageElement,
   type PageSummary,
+  type Right,
   type UpdatePageInput,
   type ViewElement,
 } from '@gridbase/shared';
@@ -23,6 +25,7 @@ import { newId } from '../common/id.js';
 import { newToken } from '../common/visitors.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { basesOf, requireBase } from '../workspaces/roles.js';
 import { ElementDataService } from './element-data.service.js';
 
 const FIRST_PAGE = 'Page 1';
@@ -30,9 +33,6 @@ const EMPTY: PageContent = { elements: [] };
 /** Keeps one page from taking all database connections. */
 const ELEMENTS_AT_ONCE = 3;
 
-const memberOf = (userId: string) => ({
-  base: { workspace: { members: { some: { userId } } } },
-});
 const pageSummary = { id: true, name: true } as const;
 const inOrder = [
   { position: 'asc' },
@@ -56,7 +56,10 @@ const detail = {
 /** Whose view of a page: a member can be allowed to change records, a visitor never is. */
 type Viewer = { userId: string } | { shareToken: string };
 
-/** As in WorkspacesService, anything the user may not see is reported as "not found". */
+/**
+ * As in WorkspacesService, anything the user may not see is reported as "not found". Everyone in
+ * the workspace can see interfaces, and those who build the base can change them.
+ */
 @Injectable()
 export class InterfacesService {
   constructor(
@@ -65,16 +68,18 @@ export class InterfacesService {
   ) {}
 
   async list(userId: string, baseId: string): Promise<InterfaceSummary[]> {
-    await this.requireBase(userId, baseId);
-    return this.prisma.interface.findMany({
+    const { role } = await requireBase(this.prisma, userId, baseId);
+    const interfaces = await this.prisma.interface.findMany({
       where: { baseId },
       select: summary,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    if (can(role, 'build')) return interfaces;
+    return interfaces.map((item) => ({ ...item, shareToken: null }));
   }
 
   async create(userId: string, baseId: string, name: string): Promise<InterfaceSummary> {
-    await this.requireBase(userId, baseId);
+    await requireBase(this.prisma, userId, baseId, 'build');
     if ((await this.prisma.interface.count({ where: { baseId } })) >= MAX_INTERFACES) {
       throw new BadRequestException(`A base can have up to ${MAX_INTERFACES} interfaces`);
     }
@@ -150,12 +155,13 @@ export class InterfacesService {
     );
   }
 
-  async getPage(userId: string, pageId: string): Promise<PageDetail> {
+  async getPage(userId: string, pageId: string, right?: Right): Promise<PageDetail> {
     const page = await this.prisma.page.findFirst({
-      where: { id: pageId, interface: memberOf(userId) },
+      where: { id: pageId, interface: { base: basesOf(userId) } },
       select: detail,
     });
     if (!page) throw new NotFoundException('Page not found');
+    await requireBase(this.prisma, userId, page.interface.baseId, right);
     return toPage(page);
   }
 
@@ -164,23 +170,23 @@ export class InterfacesService {
     pageId: string,
     { name, draft }: UpdatePageInput,
   ): Promise<PageDetail> {
-    await this.getPage(userId, pageId);
+    await this.getPage(userId, pageId, 'build');
     return this.changePage(pageId, { name, draft: draft && toJson(draft) });
   }
 
   async publishPage(userId: string, pageId: string): Promise<PageDetail> {
-    const { draft } = await this.getPage(userId, pageId);
+    const { draft } = await this.getPage(userId, pageId, 'build');
     return this.changePage(pageId, { published: toJson(draft), publishedAt: new Date() });
   }
 
   async unpublishPage(userId: string, pageId: string): Promise<PageDetail> {
-    await this.getPage(userId, pageId);
+    await this.getPage(userId, pageId, 'build');
     return this.changePage(pageId, { published: Prisma.DbNull, publishedAt: null });
   }
 
   /** Puts the published version back into the editor. */
   async discardDraft(userId: string, pageId: string): Promise<PageDetail> {
-    await this.getPage(userId, pageId);
+    await this.getPage(userId, pageId, 'build');
     const page = await this.prisma.page.findUnique({
       where: { id: pageId },
       select: { published: true },
@@ -190,7 +196,7 @@ export class InterfacesService {
   }
 
   async removePage(userId: string, pageId: string): Promise<void> {
-    await this.getPage(userId, pageId);
+    await this.getPage(userId, pageId, 'build');
     await this.prisma.page.deleteMany({ where: { id: pageId } });
   }
 
@@ -200,9 +206,9 @@ export class InterfacesService {
     baseId: string,
     { element, cursor }: ElementDataInput,
   ): Promise<ElementData> {
-    await this.requireBase(userId, baseId);
+    await requireBase(this.prisma, userId, baseId, 'build');
     if (element.type === 'text') throw new BadRequestException('A text has no records');
-    return this.elementData.read(baseId, element, cursor);
+    return this.elementData.read(baseId, element, { cursor, member: true });
   }
 
   /** The published pages, with everything that the open one shows. Without `pageId`, the first. */
@@ -211,11 +217,16 @@ export class InterfacesService {
     const open = pageId === undefined ? pages[0] : pages.find(({ id }) => id === pageId);
     if (!open && pageId !== undefined) throw new NotFoundException('Page not found');
     const elements = open ? contentOf(open.published).elements : [];
-    const canEdit = 'userId' in viewer;
+    const reader = {
+      member: 'userId' in viewer,
+      canEdit:
+        'userId' in viewer &&
+        can((await requireBase(this.prisma, viewer.userId, baseId)).role, 'edit'),
+    };
     const shown: ViewElement[] = [];
     for (let index = 0; index < elements.length; index += ELEMENTS_AT_ONCE) {
       const some = elements.slice(index, index + ELEMENTS_AT_ONCE);
-      shown.push(...(await Promise.all(some.map((item) => this.show(baseId, item, canEdit)))));
+      shown.push(...(await Promise.all(some.map((item) => this.show(baseId, item, reader)))));
     }
     return {
       ...rest,
@@ -238,15 +249,16 @@ export class InterfacesService {
     if (element?.type !== 'grid' && element?.type !== 'list') {
       throw new NotFoundException('Element not found');
     }
-    return forViewer(await this.elementData.read(baseId, element, cursor));
+    const member = 'userId' in viewer;
+    return forViewer(await this.elementData.read(baseId, element, { cursor, member }));
   }
 
   private async published(viewer: Viewer, interfaceId?: string) {
     const found = await this.prisma.interface.findFirst({
       where:
         'userId' in viewer
-          ? { id: interfaceId, ...memberOf(viewer.userId) }
-          : { shareToken: viewer.shareToken },
+          ? { id: interfaceId, base: basesOf(viewer.userId) }
+          : { shareToken: viewer.shareToken, base: { deletedAt: null } },
       select: {
         id: true,
         name: true,
@@ -262,11 +274,15 @@ export class InterfacesService {
     return found;
   }
 
-  private async show(baseId: string, element: PageElement, canEdit: boolean): Promise<ViewElement> {
+  private async show(
+    baseId: string,
+    element: PageElement,
+    { member, canEdit }: { member: boolean; canEdit: boolean },
+  ): Promise<ViewElement> {
     const { id, title, width } = element;
     const common = { id, title, width };
     if (element.type === 'text') return { ...common, type: 'text', text: element.text };
-    const data = forViewer(await this.elementData.read(baseId, element));
+    const data = forViewer(await this.elementData.read(baseId, element, { member }));
     switch (element.type) {
       case 'number':
         return { ...common, type: 'number', data };
@@ -283,21 +299,16 @@ export class InterfacesService {
     return this.prisma.page.update({ where: { id }, data, select: detail }).then(toPage);
   }
 
-  private async requireBase(userId: string, baseId: string) {
-    const base = await this.prisma.base.findFirst({
-      where: { id: baseId, ...memberOf(userId).base },
-      select: { id: true },
-    });
-    if (!base) throw new NotFoundException('Base not found');
-  }
-
+  /** For changing an interface. */
   private async requireInterface(userId: string, id: string): Promise<InterfaceSummary> {
     const found = await this.prisma.interface.findFirst({
-      where: { id, ...memberOf(userId) },
-      select: summary,
+      where: { id, base: basesOf(userId) },
+      select: { ...summary, baseId: true },
     });
     if (!found) throw new NotFoundException('Interface not found');
-    return found;
+    const { baseId, ...item } = found;
+    await requireBase(this.prisma, userId, baseId, 'build');
+    return item;
   }
 }
 

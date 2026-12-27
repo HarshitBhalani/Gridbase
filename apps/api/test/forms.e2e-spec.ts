@@ -1,5 +1,7 @@
 import type { Field, FormContent, FormDetail, OpenForm, RecordPage } from '@gridbase/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Pool } from 'pg';
+import { PG_POOL } from '../src/database/pg-pool.js';
 import { newBase } from './support/api-key.js';
 import { newClient, signedInClient, startApp, type TestClient } from './support/app.js';
 
@@ -97,6 +99,69 @@ describe('forms', () => {
       .post(link(token))
       .send({ values: { [agreed.id]: true } })
       .expect(204);
+  });
+
+  it('ask for all kinds of cells that a stranger can fill in', async () => {
+    const own = await newBase(owner);
+    const field = (body: object): Promise<Field> => own.send(`tables/${own.tableId}/fields`, body);
+    const choices = [{ name: 'Web' }, { name: 'Print' }];
+    const tags = await field({ name: 'Tags', type: 'MULTISELECT', choices });
+    const at = await field({ name: 'At', type: 'DATETIME' });
+    const stars = await field({
+      name: 'Stars',
+      type: 'NUMBER',
+      options: { format: 'rating', max: 3 },
+    });
+    await field({ name: 'Friend', type: 'LINK', options: { tableId: own.tableId } });
+    for (const type of ['USER', 'FILES', 'AUTONUMBER', 'CREATED_AT']) {
+      await field({ name: type, type });
+    }
+    const made: FormDetail = await own.send('forms', { name: 'Feedback', tableId: own.tableId });
+    const { fields } = (await owner.get(`/api/tables/${own.tableId}`).expect(200)).body;
+    // A page that was changed by hand cannot ask for more.
+    const questions = (fields as Field[]).map(({ id }) => ({
+      fieldId: id,
+      label: '',
+      help: '',
+      required: id === stars.id,
+    }));
+    expect(made.content.questions.map(({ fieldId }) => fieldId)).toEqual([
+      fields[0].id,
+      tags.id,
+      at.id,
+      stars.id,
+    ]);
+    await owner
+      .patch(`/api/forms/${made.id}`)
+      .send({ content: { ...made.content, questions } })
+      .expect(200);
+    const shared = await owner.put(`/api/forms/${made.id}/share`).send({ shared: true });
+    const visitor = newClient(app);
+    const { body, text } = await visitor.get(link(shared.body.token)).expect(200);
+    const open = body as OpenForm;
+    expect(open.questions.map(({ label }) => label)).toEqual(['Name', 'Tags', 'At', 'Stars']);
+    expect(open.questions[3]!.options).toEqual({ format: 'rating', max: 3 });
+    expect(text).not.toContain(own.tableId);
+
+    const answer = (values: object) => visitor.post(link(shared.body.token)).send({ values });
+    const values = {
+      [tags.id]: [tags.choices[1]!.id],
+      [at.id]: '2026-12-31T09:30:00.000Z',
+      [stars.id]: 3,
+    };
+    expect((await answer({ ...values, [stars.id]: 0 }).expect(400)).body.message).toBe(
+      'Stars: An answer is needed',
+    );
+    await answer({ ...values, [stars.id]: 4 }).expect(400);
+    await answer({ ...values, [tags.id]: ['opt_0000000000000000'] }).expect(400);
+    await answer({ ...values, [at.id]: 'soon' }).expect(400);
+    await answer(values).expect(204);
+    const { records } = (await owner.get(`/api/tables/${own.tableId}/records`)).body as RecordPage;
+    expect(records).toMatchObject([{ values }]);
+    const { rows } = await app
+      .get<Pool>(PG_POOL)
+      .query(`SELECT created_by AS "by" FROM data."${own.tableId}"`);
+    expect(rows).toEqual([{ by: made.id }]);
   });
 
   it('limit how much a visitor can send', async () => {

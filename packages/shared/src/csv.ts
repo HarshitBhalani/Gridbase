@@ -1,7 +1,13 @@
-import { parseCell } from './cell-text.js';
+import { listNames, parseCell } from './cell-text.js';
+import { NAME_MAX_LENGTH } from './common.js';
 import { parseDelimited, toDelimited } from './delimited.js';
-import { MAX_TEXT_LENGTH, NAME_MAX_LENGTH } from './index.js';
-import type { CellValue, Field, FieldType } from './index.js';
+import {
+  blankField,
+  MAX_TEXT_LENGTH,
+  type CellValue,
+  type Field,
+  type FieldType,
+} from './fields.js';
 
 export interface CsvFile {
   /** Column names from the first row: never empty, and all different. */
@@ -53,7 +59,7 @@ function findDelimiter(text: string): string {
  * strangers through the API. An apostrophe in front makes them show it as text. Numbers and phone
  * numbers such as "+91 98765 43210" are harmless and stay as they are.
  */
-const FORMULA = /^(?:[=@\t\r]|[+-](?![\d\s().,-]*$))/;
+const FORMULA = /^(?:[=@\t\r]|[+-](?![\d\s().,%-]*$))/;
 
 /** CSV with a byte order mark, without which Excel does not recognise UTF-8. */
 export const CSV_START = '\uFEFF';
@@ -73,9 +79,10 @@ const SLASH_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/;
  * Turns a CSV cell into a value for the field. Undefined when it does not fit.
  * `dayFirst` says how to read dates such as 05/06/2026.
  */
-export function parseCsvCell(field: Field, text: string, dayFirst: boolean): CellValue | undefined {
+export function parseCsvCell(field: Field, cell: string, dayFirst: boolean): CellValue | undefined {
+  const text = withoutGuard(cell);
   if (field.type === 'TEXT') {
-    const clean = withoutGuard(text).replaceAll('\0', '');
+    const clean = text.replaceAll('\0', '');
     return clean.length > MAX_TEXT_LENGTH ? undefined : clean || null;
   }
   if (field.type === 'DATE') {
@@ -100,13 +107,13 @@ export interface ColumnGuess {
 
 /** Finds the field type that fits every value of a column. */
 export function guessColumn(cells: string[], preferDayFirst: boolean): ColumnGuess {
-  const values = cells.map((cell) => cell.trim()).filter(Boolean);
+  const values = cells.map((cell) => withoutGuard(cell).trim()).filter(Boolean);
   const guess = (type: FieldType, dayFirst: boolean | null = null) => ({ type, dayFirst });
   if (values.length === 0) return guess('TEXT');
   if (values.every((value) => /^(true|false|yes|no)$/i.test(value))) return guess('CHECKBOX');
 
   const fits = (type: FieldType, dayFirst = true) => {
-    const field: Field = { id: '', name: '', type, width: 0, choices: [] };
+    const field = blankField(type);
     return values.every((value) => parseCsvCell(field, value, dayFirst) !== undefined);
   };
   // Phone numbers, codes such as 007, and numbers with more digits than a NUMBER can keep.
@@ -118,6 +125,7 @@ export function guessColumn(cells: string[], preferDayFirst: boolean): ColumnGue
   for (const dayFirst of [preferDayFirst, !preferDayFirst]) {
     if (fits('DATE', dayFirst)) return guess('DATE', hasSlashDates ? dayFirst : null);
   }
+  if (fits('DATETIME')) return guess('DATETIME');
   const different = new Set(values.map((value) => value.toLowerCase()));
   const repeats = different.size <= MAX_GUESSED_CHOICES && values.length >= different.size * 3;
   if (repeats && values.every((value) => value.length <= MAX_CHOICE_LENGTH)) return guess('SELECT');
@@ -126,15 +134,22 @@ export function guessColumn(cells: string[], preferDayFirst: boolean): ColumnGue
 
 const isChoiceName = (name: string) => name.length <= NAME_MAX_LENGTH && !/\p{Cc}/u.test(name);
 
-/** Choice names in a column that the field does not have yet. */
-export function missingChoices(cells: string[], existing: { name: string }[]): string[] {
+/** Choice names in a column that the field does not have yet. `several`: more than one per cell. */
+export function missingChoices(
+  cells: string[],
+  existing: { name: string }[],
+  several = false,
+): string[] {
   const known = new Set(existing.map(({ name }) => name.toLowerCase()));
   const missing: string[] = [];
   for (const cell of cells) {
-    const name = cell.trim();
-    if (!name || known.has(name.toLowerCase()) || !isChoiceName(name)) continue;
-    known.add(name.toLowerCase());
-    missing.push(name);
+    const whole = withoutGuard(cell).trim();
+    const names = several && !known.has(whole.toLowerCase()) ? listNames(whole) : [whole];
+    for (const name of names) {
+      if (!name || known.has(name.toLowerCase()) || !isChoiceName(name)) continue;
+      known.add(name.toLowerCase());
+      missing.push(name);
+    }
   }
   return missing;
 }

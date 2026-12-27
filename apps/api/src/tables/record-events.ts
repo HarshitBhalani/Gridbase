@@ -3,13 +3,13 @@ import {
   RECORDS_PER_RUN,
   type AutomationEvent,
   type AutomationSettings,
-  type Field,
 } from '@gridbase/shared';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { newId } from '../common/id.js';
 import { DATA_SCHEMA, type DataDatabase } from './data-tables.js';
 import { matching } from './record-query.js';
+import type { TableSql } from './table-sql.js';
 
 interface Automation {
   id: string;
@@ -47,13 +47,8 @@ export class EventQueue {
 
   constructor(
     private readonly db: Transaction<DataDatabase>,
-    private readonly tableId: string,
-    private readonly fields: Field[],
+    private readonly table: TableSql,
   ) {}
-
-  async isWatched(event: AutomationEvent): Promise<boolean> {
-    return (await this.automations(event)).length > 0;
-  }
 
   async add(event: AutomationEvent, records: RecordEvent[]): Promise<void> {
     if (records.length === 0) return;
@@ -65,7 +60,7 @@ export class EventQueue {
     if (!found) {
       found = sql<Automation>`
         select id, settings from public.automation
-        where "tableId" = ${this.tableId} and enabled and settings->>'event' = ${event}
+        where "tableId" = ${this.table.tableId} and enabled and settings->>'event' = ${event}
         order by id`
         .execute(this.db)
         .then(({ rows }) => rows);
@@ -106,8 +101,8 @@ export class EventQueue {
   private async matches(ids: string[], { filter }: AutomationSettings): Promise<string[]> {
     if (!filter?.conditions.length) return ids;
     const { rows } = await sql<{ id: string }>`
-      select id from ${sql.id(DATA_SCHEMA, this.tableId)}
-      where id = any(${ids}::text[]) and ${matching(this.fields, { filter })}
+      select id from ${sql.id(DATA_SCHEMA, this.table.tableId)}
+      where id = any(${ids}::text[]) and ${matching(this.table, { filter })}
       order by seq`.execute(this.db);
     return rows.map(({ id }) => id);
   }

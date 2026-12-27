@@ -1,4 +1,10 @@
-import type { ApiActivity, ApiKeySummary, CreatedApiKey } from '@gridbase/shared';
+import {
+  FIELD_TYPES,
+  isComputed,
+  type ApiActivity,
+  type ApiKeySummary,
+  type CreatedApiKey,
+} from '@gridbase/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../src/database/pg-pool.js';
@@ -128,6 +134,99 @@ describe('public API', () => {
       .expect(413);
   });
 
+  it('knows all field types', async () => {
+    const own = await newBase(owner);
+    const { send, tableId } = own;
+    const field = (body: object) => send(`tables/${tableId}/fields`, body);
+    const money = { format: 'currency', currency: 'EUR', decimals: 2 };
+    const price = await field({ name: 'Price', type: 'NUMBER', options: money });
+    const choices = [{ name: 'Web' }, { name: 'Print, large' }];
+    await field({ name: 'Tags', type: 'MULTISELECT', choices });
+    await field({ name: 'At', type: 'DATETIME' });
+    await field({ name: 'Person', type: 'USER' });
+    const part = await field({ name: 'Part of', type: 'LINK', options: { tableId } });
+    const of = { linkId: part.id, sourceId: price.id };
+    await field({ name: 'Prices', type: 'LOOKUP', options: of });
+    await field({ name: 'Total', type: 'ROLLUP', options: { ...of, calculation: 'sum' } });
+    await field({ name: 'No.', type: 'AUTONUMBER' });
+    await field({ name: 'By', type: 'CREATED_BY' });
+    const key = await own.newKey();
+    const program = apiClient(app, key.key);
+    const table = `/api/v1/bases/${own.baseId}/tables/${tableId}`;
+    const path = `${table}/records`;
+
+    const { body: described } = await program.get(table).expect(200);
+    const about = (name: string) =>
+      described.fields.find((one: { name: string }) => one.name === name);
+    expect(about('Price')).toMatchObject({ type: 'NUMBER', ...money });
+    expect(about('Price')).not.toHaveProperty('readOnly');
+    expect(about('Part of')).toMatchObject({ type: 'LINK', linkedTableId: tableId });
+    expect(about('Total')).toMatchObject({ readOnly: true, resultType: 'NUMBER', ...money });
+
+    const create = (...values: object[]) =>
+      program.post(path).send({ records: values.map((item) => ({ values: item })) });
+    const userId = (await owner.get('/api/auth/get-session')).body.user.id as string;
+    const [set] = (await create({ Name: 'Set', Price: 12.5 }).expect(201)).body;
+    const [chair] = (
+      await create({
+        Name: 'Chair',
+        Tags: ['print, large', 'Web'],
+        At: '2026-12-31T10:30:00+01:00',
+        Person: userId,
+        'Part of': [set.id],
+      }).expect(201)
+    ).body;
+    expect(chair.values).toMatchObject({
+      Tags: ['Print, large', 'Web'],
+      At: '2026-12-31T09:30:00.000Z',
+      Person: { id: userId, name: expect.any(String) },
+      'Part of': [{ id: set.id, name: 'Set' }],
+      Prices: [12.5],
+      Total: 12.5,
+      'No.': 2,
+      By: { id: key.id, name: 'Website (API)' },
+    });
+    // What was read can be sent back.
+    const { Tags, At, Person, 'Part of': link } = chair.values;
+    await create({ Tags, At, Person, 'Part of': link }).expect(201);
+
+    await program
+      .patch(path)
+      .send({ records: [{ id: chair.id, values: { Name: 'Armchair' } }] })
+      .expect(200);
+
+    const refusals: [object, RegExp][] = [
+      [{ Total: 5 }, /^Total: .*(works|worked) .*out/],
+      [{ Tags: ['Radio'] }, /^Tags: Unknown choice/],
+      [{ 'Part of': ['rec_0000000000000000'] }, /./],
+    ];
+    for (const [values, message] of refusals) {
+      expect((await create(values).expect(400)).body.message).toMatch(message);
+    }
+
+    const find = async (field: string, operator: string, value?: unknown) => {
+      const filter = { conditions: [{ field, operator, value }] };
+      const { body } = await program
+        .post(`${path}/query`)
+        .send({ filter, sort: [{ field: 'No.' }] });
+      return (
+        (body.records as { values: Record<string, unknown> }[] | undefined)?.map(
+          ({ values }) => values['No.'],
+        ) ?? body.message
+      );
+    };
+    expect(await find('Tags', 'contains', 'web')).toEqual([2, 3]);
+    expect(await find('Total', 'gt', 12)).toEqual([2, 3]);
+    expect(await find('Part of', 'is', set.id)).toEqual([2, 3]);
+    expect(await find('At', 'isEmpty')).toEqual([1]);
+    expect(await find('Tags', 'gt', 1)).toMatch(/does not work/);
+
+    const { rows } = await sql(`SELECT DISTINCT "by" FROM record_change WHERE "tableId" = $1`, [
+      tableId,
+    ]);
+    expect(rows).toEqual([{ by: key.id }]);
+  });
+
   it('refuses requests without a working key', async () => {
     const answer = await newClient(app).get(url).expect(401);
     expect(answer.headers['www-authenticate']).toBe('Bearer');
@@ -218,7 +317,7 @@ describe('public API', () => {
     for (const attempt of attempts()) await attempt.expect(404);
     await sql(
       `INSERT INTO workspace_member ("workspaceId", "userId", role)
-       SELECT $1, id, 'MEMBER' FROM "user" WHERE email = $2`,
+       SELECT $1, id, 'CREATOR' FROM "user" WHERE email = $2`,
       [base.workspaceId, other.email],
     );
     for (const attempt of attempts()) await attempt.expect(403);
@@ -270,5 +369,10 @@ describe('public API', () => {
     );
     expect(create.responses['201'].content['application/json'].schema.type).toBe('array');
     expect(text).not.toContain('api-keys');
+    const about = body.info.description as string;
+    for (const type of FIELD_TYPES) {
+      const row = about.split('\n').find((line) => line.startsWith(`| \`${type}\` |`))!;
+      expect(row.includes('**Read-only.**')).toBe(isComputed(type));
+    }
   });
 });

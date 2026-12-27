@@ -1,4 +1,4 @@
-import type { WorkspaceTeam } from '@gridbase/shared';
+import type { InviteInput, WorkspaceTeam } from '@gridbase/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Pool } from 'pg';
 import { PG_POOL } from '../src/database/pg-pool.js';
@@ -25,9 +25,10 @@ describe('the team of a workspace', () => {
 
   const team = async (client = owner): Promise<WorkspaceTeam> =>
     (await client.get(`${workspace}/team`).expect(200)).body;
-  const invite = async () => {
-    const { invite: made }: WorkspaceTeam = (await owner.put(`${workspace}/invite`).expect(200))
-      .body;
+  const invite = async (role: InviteInput['role'] = 'EDITOR') => {
+    const { body } = await owner.put(`${workspace}/invite`).send({ role }).expect(200);
+    const { invite: made }: WorkspaceTeam = body;
+    expect(made!.role).toBe(role);
     return `/api/invites/${made!.token}`;
   };
   const roles = async () => (await team()).members.map(({ role }) => role);
@@ -38,22 +39,56 @@ describe('the team of a workspace', () => {
     const link = await invite();
     expect((await guest.get(link).expect(200)).body).toEqual({
       workspace: 'Agency',
+      role: 'EDITOR',
       joined: false,
     });
     await guest.post(`${link}/join`).expect(200);
     await guest.post(`${link}/join`).expect(200);
     await guest.get(workspace).expect(200);
-    expect(await roles()).toEqual(['OWNER', 'MEMBER']);
+    expect(await roles()).toEqual(['OWNER', 'EDITOR']);
 
-    // Members see the team, but cannot change it or invite others.
+    // Others see the team, but cannot change it or invite anyone.
     expect((await team(guest)).invite).toBeNull();
-    await guest.put(`${workspace}/invite`).expect(403);
+    await guest.put(`${workspace}/invite`).send({ role: 'VIEWER' }).expect(403);
     await guest.delete(`${workspace}/invite`).expect(403);
     await guest.delete(`${workspace}/members/${await idOf(0)}`).expect(403);
     await guest
       .patch(`${workspace}/members/${await idOf(1)}`)
       .send({ role: 'OWNER' })
       .expect(403);
+  });
+
+  it('gives the role of the link, but not to those who are in it already', async () => {
+    await guest.post(`${await invite('VIEWER')}/join`).expect(200);
+    expect(await roles()).toEqual(['OWNER', 'VIEWER']);
+    const link = await invite('CREATOR');
+    for (const [client, role] of [
+      [guest, 'VIEWER'],
+      [owner, 'OWNER'],
+    ] as const) {
+      expect((await client.get(link).expect(200)).body).toMatchObject({ role, joined: true });
+      await client.post(`${link}/join`).expect(200);
+    }
+    expect(await roles()).toEqual(['OWNER', 'VIEWER']);
+    const other = await signedInClient(app);
+    await other.post(`${link}/join`).expect(200);
+    expect(await roles()).toEqual(['OWNER', 'VIEWER', 'CREATOR']);
+
+    // Nobody becomes an owner with a link.
+    await owner.put(`${workspace}/invite`).send({ role: 'OWNER' }).expect(400);
+    await owner.put(`${workspace}/invite`).expect(400);
+    expect((await team()).invite!.role).toBe('CREATOR');
+  });
+
+  it('lets owners change every role', async () => {
+    await guest.post(`${await invite()}/join`).expect(200);
+    const path = `${workspace}/members/${await idOf(1)}`;
+    for (const role of ['VIEWER', 'COMMENTER', 'CREATOR', 'OWNER', 'EDITOR']) {
+      await owner.patch(path).send({ role }).expect(204);
+      expect(await roles()).toEqual(['OWNER', role]);
+    }
+    await owner.patch(path).send({ role: 'MEMBER' }).expect(400);
+    await guest.patch(path).send({ role: 'OWNER' }).expect(403);
   });
 
   it('is closed to links that were replaced, ended or are too old', async () => {
@@ -80,15 +115,37 @@ describe('the team of a workspace', () => {
     await owner.delete(`${workspace}/members/${await idOf(1)}`).expect(204);
     await guest.get(`/api/bases/${base.id}`).expect(404);
 
-    await guest.post(`${link}/join`).expect(200);
+    // The link they came with does not let them in again.
+    await guest.post(`${link}/join`).expect(404);
+    await guest.post(`${await invite()}/join`).expect(200);
     await guest.delete(`${workspace}/members/${await idOf(1)}`).expect(204);
     expect(await roles()).toEqual(['OWNER']);
+  });
+
+  it('gives nobody their old role back', async () => {
+    const link = await invite('CREATOR');
+    await guest.post(`${link}/join`).expect(200);
+    const path = `${workspace}/members/${await idOf(1)}`;
+    await owner.patch(path).send({ role: 'VIEWER' }).expect(204);
+    await guest.delete(path).expect(204);
+    await guest.post(`${link}/join`).expect(404);
+  });
+
+  it('shows email addresses only to those who work in it', async () => {
+    await guest.post(`${await invite('VIEWER')}/join`).expect(200);
+    const emails = async (client: TestClient) =>
+      (await team(client)).members.map(({ email }) => email);
+    const all = await emails(owner);
+    expect(all).toEqual([expect.stringContaining('@'), expect.stringContaining('@')]);
+    expect(await emails(guest)).toEqual([null, all[1]]);
+    await owner.patch(`${workspace}/members/${await idOf(1)}`).send({ role: 'EDITOR' });
+    expect(await emails(guest)).toEqual(all);
   });
 
   it('always keeps an owner', async () => {
     const me = await idOf(0);
     await owner.delete(`${workspace}/members/${me}`).expect(400);
-    await owner.patch(`${workspace}/members/${me}`).send({ role: 'MEMBER' }).expect(400);
+    await owner.patch(`${workspace}/members/${me}`).send({ role: 'CREATOR' }).expect(400);
 
     await guest.post(`${await invite()}/join`).expect(200);
     const other = await idOf(1);
@@ -103,7 +160,7 @@ describe('the team of a workspace', () => {
 
   it('is hidden from others', async () => {
     await guest.get(`${workspace}/team`).expect(404);
-    await guest.put(`${workspace}/invite`).expect(404);
+    await guest.put(`${workspace}/invite`).send({ role: 'EDITOR' }).expect(404);
     await guest.delete(`${workspace}/members/${await idOf(0)}`).expect(404);
   });
 });

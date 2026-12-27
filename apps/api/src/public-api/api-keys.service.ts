@@ -6,19 +6,14 @@ import {
   type CreateApiKeyInput,
   type CreatedApiKey,
 } from '@gridbase/shared';
-import {
-  BadRequestException,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { newId } from '../common/id.js';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { ApiKeyModel } from '../generated/prisma/models.js';
+import { basesOf, requireBase } from '../workspaces/roles.js';
 
 const KEY_PREFIX = 'gbk_';
 const KEY_FORMAT = /^gbk_[0-9a-f]{64}$/;
@@ -57,7 +52,7 @@ export class ApiKeysService {
   ) {}
 
   async list(userId: string, baseId: string): Promise<ApiKeySummary[]> {
-    await this.requireOwner(userId, baseId);
+    await requireBase(this.prisma, userId, baseId, 'manage');
     const keys = await this.prisma.apiKey.findMany({
       where: { baseId },
       select: summary,
@@ -67,7 +62,7 @@ export class ApiKeysService {
   }
 
   async create(userId: string, baseId: string, input: CreateApiKeyInput): Promise<CreatedApiKey> {
-    await this.requireOwner(userId, baseId);
+    await requireBase(this.prisma, userId, baseId, 'manage');
     const active = await this.prisma.apiKey.count({
       where: {
         baseId,
@@ -99,12 +94,12 @@ export class ApiKeysService {
 
   /** The key stops working at once. It stays in the list, so its requests can be traced. */
   async revoke(userId: string, keyId: string): Promise<void> {
-    const key = await this.prisma.apiKey.findUnique({
-      where: { id: keyId },
+    const key = await this.prisma.apiKey.findFirst({
+      where: { id: keyId, base: basesOf(userId) },
       select: { baseId: true },
     });
     if (!key) throw new NotFoundException('API key not found');
-    await this.requireOwner(userId, key.baseId, 'API key not found');
+    await requireBase(this.prisma, userId, key.baseId, 'manage');
     await this.prisma.apiKey.updateMany({
       where: { id: keyId, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -112,7 +107,7 @@ export class ApiKeysService {
   }
 
   async activity(userId: string, baseId: string): Promise<ApiActivity> {
-    const workspaceId = await this.requireOwner(userId, baseId);
+    const { workspaceId } = await requireBase(this.prisma, userId, baseId, 'manage');
     const [usage, requests] = await Promise.all([
       this.prisma.apiUsage.findUnique({
         where: { workspaceId_day: { workspaceId, day: startOfDay() } },
@@ -149,10 +144,10 @@ export class ApiKeysService {
         access: true,
         expiresAt: true,
         revokedAt: true,
-        base: { select: { workspaceId: true } },
+        base: { select: { workspaceId: true, deletedAt: true } },
       },
     });
-    if (!found) return 'Wrong API key';
+    if (!found || found.base.deletedAt) return 'Wrong API key';
     if (found.revokedAt) return 'This API key was revoked';
     if (found.expiresAt && found.expiresAt <= new Date()) return 'This API key has expired';
     const { id, baseId, access, base } = found;
@@ -167,21 +162,6 @@ export class ApiKeysService {
       ON CONFLICT ("workspaceId", day) DO UPDATE SET count = api_usage.count + 1
       RETURNING count`;
     return row!.count;
-  }
-
-  private async requireOwner(userId: string, baseId: string, notFound = 'Base not found') {
-    const base = await this.prisma.base.findFirst({
-      where: { id: baseId, workspace: { members: { some: { userId } } } },
-      select: {
-        workspaceId: true,
-        workspace: { select: { members: { where: { userId }, select: { role: true } } } },
-      },
-    });
-    if (!base) throw new NotFoundException(notFound);
-    if (base.workspace.members[0]?.role !== 'OWNER') {
-      throw new ForbiddenException('Only the workspace owner can manage API keys');
-    }
-    return base.workspaceId;
   }
 }
 

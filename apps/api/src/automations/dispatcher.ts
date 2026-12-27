@@ -156,11 +156,28 @@ export class Dispatcher implements OnApplicationBootstrap, BeforeApplicationShut
   private async process(run: Run) {
     const automation = await this.prisma.automation.findUnique({
       where: { id: run.automationId },
-      select: { settings: true, table: { select: { id: true, name: true, baseId: true } } },
+      select: {
+        settings: true,
+        table: {
+          select: {
+            id: true,
+            name: true,
+            baseId: true,
+            deletedAt: true,
+            base: { select: { deletedAt: true } },
+          },
+        },
+      },
     });
     if (!automation) return;
+    const { deletedAt, base, ...table } = automation.table;
+    if (deletedAt || base.deletedAt) {
+      const problem = 'Nothing was sent, because the table is in the trash';
+      await this.finish(run, { done: true, problem });
+      return;
+    }
     const { url } = automation.settings as Prisma.JsonObject as unknown as AutomationSettings;
-    await this.finish(run, await this.send(run, url, automation.table));
+    await this.finish(run, await this.send(run, url, table));
   }
 
   private async send(

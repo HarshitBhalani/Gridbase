@@ -30,9 +30,11 @@ import {
   Post,
   Put,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import type { z } from 'zod';
+import { RecordQueue } from '../common/limits.js';
 import { RecordsService } from './records.service.js';
 import { TablesService } from './tables.service.js';
 import { ViewsService } from './views.service.js';
@@ -58,8 +60,8 @@ export class TablesController {
 
   @Get('tables/:id')
   async get(@Session() { user }: UserSession, @Id() id: string): Promise<TableWithViews> {
-    const table = await this.tables.get({ userId: user.id }, id);
-    return { ...table, views: await this.views.list(id) };
+    const { table, role } = await this.tables.open({ userId: user.id }, id);
+    return { ...table, role: role!, views: await this.views.list(id) };
   }
 
   @Patch('tables/:id')
@@ -112,6 +114,7 @@ export class TablesController {
   }
 
   @Get('tables/:id/records')
+  @UseInterceptors(RecordQueue)
   listRecords(
     @Session() { user }: UserSession,
     @Id() id: string,
@@ -122,6 +125,7 @@ export class TablesController {
 
   /** Like listRecords, with search, filter and sort. They can be too long for a URL. */
   @Post('tables/:id/records/query')
+  @UseInterceptors(RecordQueue)
   @HttpCode(200)
   queryRecords(
     @Session() { user }: UserSession,
@@ -132,6 +136,7 @@ export class TablesController {
   }
 
   @Post('tables/:id/records')
+  @UseInterceptors(RecordQueue)
   createRecords(
     @Session() { user }: UserSession,
     @Id() id: string,
@@ -141,6 +146,7 @@ export class TablesController {
   }
 
   @Patch('tables/:id/records')
+  @UseInterceptors(RecordQueue)
   updateRecords(
     @Session() { user }: UserSession,
     @Id() id: string,
@@ -151,6 +157,7 @@ export class TablesController {
 
   // POST, because some proxies drop the body of a DELETE request.
   @Post('tables/:id/records/delete')
+  @UseInterceptors(RecordQueue)
   @HttpCode(204)
   removeRecords(
     @Session() { user }: UserSession,
@@ -161,6 +168,7 @@ export class TablesController {
   }
 
   @Post('tables/:id/records/restore')
+  @UseInterceptors(RecordQueue)
   @HttpCode(204)
   restoreRecords(
     @Session() { user }: UserSession,

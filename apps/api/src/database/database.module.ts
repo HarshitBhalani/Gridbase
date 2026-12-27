@@ -15,7 +15,7 @@ import { PrismaService } from './prisma.service.js';
       useFactory: (env: Env) => {
         const pool = new Pool({
           connectionString: env.DATABASE_URL,
-          max: 10,
+          max: 20,
           connectionTimeoutMillis: 5_000,
           statement_timeout: 15_000,
         });

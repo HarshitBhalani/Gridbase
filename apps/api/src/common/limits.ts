@@ -6,7 +6,7 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { finalize, type Observable } from 'rxjs';
+import { defer, finalize, from, switchMap, type Observable } from 'rxjs';
 
 /** Keeps one owner from taking all database connections with slow searches. */
 const MAX_AT_ONCE = 4;
@@ -41,6 +41,51 @@ export abstract class ConcurrencyInterceptor implements NestInterceptor {
 export class UserConcurrency extends ConcurrencyInterceptor {
   protected override ownerOf = (request: Request) =>
     (request as Request & { user: { id: string } }).user.id;
+}
+
+/** Reading a page of records can take two connections. */
+const RECORD_REQUESTS_AT_ONCE = 2;
+const MAX_WAITING = 50;
+
+interface Turns {
+  running: number;
+  waiting: (() => void)[];
+}
+
+/** One for the whole server, as the connections to the database are. */
+const turns = new Map<string, Turns>();
+
+/**
+ * Runs few of the requests of a person at the same time, so that slow ones cannot take all
+ * connections to the database. The others wait, because a page may well ask for many things at once.
+ */
+@Injectable()
+export class RecordQueue implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const http = context.switchToHttp();
+    const { user } = http.getRequest<Request & { user: { id: string } }>();
+    const own = turns.get(user.id) ?? { running: 0, waiting: [] };
+    turns.set(user.id, own);
+    if (own.waiting.length >= MAX_WAITING) {
+      throw tooMany(http.getResponse<Response>(), 1, 'Too many requests at the same time');
+    }
+    const turn = new Promise<void>((resolve) => {
+      if (own.running >= RECORD_REQUESTS_AT_ONCE) own.waiting.push(resolve);
+      else {
+        own.running++;
+        resolve();
+      }
+    });
+    return from(turn).pipe(
+      switchMap(() => defer(() => next.handle())),
+      finalize(() => {
+        // Whoever is next takes over this place.
+        const following = own.waiting.shift();
+        if (following) following();
+        else if (--own.running === 0) turns.delete(user.id);
+      }),
+    );
+  }
 }
 
 export function tooMany(response: Response, retryAfter: number, message: string) {

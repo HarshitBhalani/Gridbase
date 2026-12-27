@@ -17,7 +17,8 @@ export type IdPrefix =
   | 'form'
   | 'file'
   | 'auto'
-  | 'run';
+  | 'run'
+  | 'cmt';
 
 /** Random public ID such as `base_4k9x0c7m2q8z1w5t`. The prefix shows what it points to. */
 export function newId(prefix: IdPrefix): string {

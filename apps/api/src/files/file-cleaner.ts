@@ -15,7 +15,10 @@ const EVERY = 6 * 60 * 60 * 1000;
 /** Long enough to undo a change, or to use a file after its upload. */
 const KEEP_UNUSED = '1 day';
 
-/** Deletes files that no record uses any more, not even one in the trash. */
+/**
+ * Deletes files that no record uses any more. Records, fields and tables in the trash still use
+ * theirs, so nothing here may leave these out.
+ */
 @Injectable()
 export class FileCleaner implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(FileCleaner.name);
@@ -57,10 +60,15 @@ export class FileCleaner implements OnApplicationBootstrap, BeforeApplicationShu
     });
     for (const { id, fields } of tables) {
       if (this.stopped) return;
-      await this.findUnused(
-        id,
-        fields.map((field) => field.id),
-      );
+      try {
+        await this.findUnused(
+          id,
+          fields.map((field) => field.id),
+        );
+      } catch (error) {
+        // The table or a field was removed for good meanwhile. The next look finds what is left.
+        if (!['42P01', '42703'].includes((error as { code?: string }).code ?? '')) throw error;
+      }
     }
 
     const { rows } = await sql<{ id: string }>`

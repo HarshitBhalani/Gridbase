@@ -119,7 +119,7 @@ describe('Automations', () => {
         ],
       },
     });
-    const { secret } = await detail();
+    const secret = (await detail()).secret!;
     const signed = `${headers['webhook-id'] as string}.${headers['webhook-timestamp'] as string}.${body}`;
     const key = Buffer.from(secret.replace('whsec_', ''), 'base64');
     const signature = createHmac('sha256', key).update(signed).digest('base64');
@@ -180,6 +180,59 @@ describe('Automations', () => {
       .send({ records: [{ values: { Name: 'From a program' } }] })
       .expect(201);
     await receivedSoon(3);
+  });
+
+  it('sends every type of cell as the public API does', async () => {
+    const { add, configure, name, send, tableId } = await newAutomation();
+    const field = (body: object) => send(`tables/${tableId}/fields`, body);
+    const choices = [{ name: 'Web' }, { name: 'Print' }];
+    const tags = await field({ name: 'Tags', type: 'MULTISELECT', choices });
+    const part = await field({ name: 'Part of', type: 'LINK', options: { tableId } });
+    await field({ name: 'No.', type: 'AUTONUMBER' });
+    const count = await field({
+      name: 'Parts',
+      type: 'ROLLUP',
+      options: { linkId: part.id, calculation: 'count' },
+    });
+    const [first] = await add({ [name]: 'Set' });
+    await receivedSoon(1);
+    await add({ [name]: 'Chair', [tags.id]: [tags.choices[1].id], [part.id]: [{ id: first }] });
+    await receivedSoon(2);
+    expect(received[1]!.json.data.records[0]!.values).toMatchObject({
+      Tags: ['Print'],
+      'Part of': [{ id: first, name: 'Set' }],
+      'No.': 2,
+      Parts: 1,
+    });
+
+    // A number that Gridbase works out never changes by itself.
+    const refused = await configure({ event: 'changed', fieldIds: [count.id] }).expect(400);
+    expect(refused.body.message).toContain('is calculated');
+  });
+
+  it('rests while its table or base is in the trash', async () => {
+    for (const kind of ['tables', 'bases'] as const) {
+      received = [];
+      const { add, id, baseId, tableId } = await newAutomation();
+      answer = 500;
+      await add({});
+      await receivedSoon(1);
+      await owner.delete(`/api/${kind}/${kind === 'bases' ? baseId : tableId}`).expect(204);
+      const where = { automationId: id };
+      await vi.waitFor(async () => {
+        const waiting = { ...where, status: 'WAITING', answer: 500 } as const;
+        expect(await prisma.automationRun.count({ where: waiting })).toBe(1);
+      });
+      await prisma.automationRun.updateMany({ where, data: { nextAttemptAt: new Date() } });
+      app.get(Dispatcher).wake();
+      await vi.waitFor(async () =>
+        expect(await prisma.automationRun.findFirst({ where })).toMatchObject({
+          status: 'DONE',
+          problem: 'Nothing was sent, because the table is in the trash',
+        }),
+      );
+      expect(received).toHaveLength(1);
+    }
   });
 
   it('tries again later, and stops after too many failures', async () => {

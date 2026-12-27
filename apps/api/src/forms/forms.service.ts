@@ -1,4 +1,5 @@
 import {
+  isComputed,
   MAX_ANSWER_LENGTH,
   MAX_FORMS,
   MAX_QUESTIONS,
@@ -19,13 +20,15 @@ import type { FormModel } from '../generated/prisma/models.js';
 import { valueSchema } from '../tables/field-values.js';
 import { RecordsService } from '../tables/records.service.js';
 import { TablesService } from '../tables/tables.service.js';
+import { inUse, requireBase, tablesOf } from '../workspaces/roles.js';
 
 const THANKS = 'Thank you. Your answer was sent.';
 const detail = { id: true, name: true, tableId: true, content: true, token: true } as const;
 
-const memberOf = (userId: string) => ({ workspace: { members: { some: { userId } } } });
-
-/** As in WorkspacesService, anything the user may not see is reported as "not found". */
+/**
+ * As in WorkspacesService, anything the user may not see is reported as "not found". Everyone in
+ * the workspace can see forms, and those who build the base can change them.
+ */
 @Injectable()
 export class FormsService {
   constructor(
@@ -35,23 +38,20 @@ export class FormsService {
   ) {}
 
   async list(userId: string, baseId: string): Promise<FormDetail[]> {
-    const base = await this.prisma.base.findFirst({
-      where: { id: baseId, ...memberOf(userId) },
-      select: { id: true },
-    });
-    if (!base) throw new NotFoundException('Base not found');
+    await requireBase(this.prisma, userId, baseId);
     const forms = await this.prisma.form.findMany({
-      where: { table: { baseId } },
+      where: { table: { baseId, deletedAt: null } },
       select: detail,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return forms.map(toForm);
   }
 
-  /** A new form asks for every field, in the order of the table. It starts closed. */
+  /** A new form asks for every field that it can, in the order of the table. It starts closed. */
   async create(userId: string, { name, tableId }: CreateFormInput): Promise<FormDetail> {
-    const { baseId, fields } = await this.tables.get({ userId }, tableId);
-    if ((await this.prisma.form.count({ where: { table: { baseId } } })) >= MAX_FORMS) {
+    const { baseId, fields } = await this.tables.get({ userId }, tableId, 'build');
+    const forms = await this.prisma.form.count({ where: { table: { baseId, deletedAt: null } } });
+    if (forms >= MAX_FORMS) {
       throw new BadRequestException(`A base can have up to ${MAX_FORMS} forms`);
     }
     const content: FormContent = {
@@ -101,14 +101,12 @@ export class FormsService {
       name: form.name,
       description: form.content.description,
       thanks: form.content.thanks,
-      questions: questions.map(({ field: { id, type, choices }, label, help, required }) => ({
-        id,
-        type,
-        label,
-        help,
-        required,
-        choices,
-      })),
+      questions: questions.map(({ field, label, help, required }) => {
+        const { id, type, choices, options } = field;
+        const { format, decimals, currency, max } = options;
+        const shown = { format, decimals, currency, max };
+        return { id, type, label, help, required, choices, options: shown };
+      }),
     };
   }
 
@@ -135,22 +133,24 @@ export class FormsService {
     // Programs that send spam should not learn that it did not work.
     if (website) return;
     const record = { values: Object.fromEntries(checked) };
-    await this.records.create({ baseId }, form.tableId, { records: [record] });
+    await this.records.create({ baseId, by: form.id }, form.tableId, { records: [record] });
   }
 
+  /** For changing a form. */
   private async find(userId: string, id: string) {
     const form = await this.prisma.form.findFirst({
-      where: { id, table: { base: memberOf(userId) } },
-      select: { token: true },
+      where: { id, table: tablesOf(userId) },
+      select: { token: true, table: { select: { baseId: true } } },
     });
     if (!form) throw new NotFoundException('Form not found');
+    await requireBase(this.prisma, userId, form.table.baseId, 'build');
     return form;
   }
 
   /** Leaves out questions about fields that were deleted, or that a form cannot ask for. */
   private async findOpen(token: string) {
-    const found = await this.prisma.form.findUnique({
-      where: { token },
+    const found = await this.prisma.form.findFirst({
+      where: { token, table: inUse },
       select: { ...detail, table: { select: { baseId: true } } },
     });
     if (!found) throw new NotFoundException('This form is closed');
@@ -168,8 +168,9 @@ export class FormsService {
   }
 }
 
-/** Strangers cannot put files on the server. */
-const isAskable = ({ type }: Field) => type !== 'FILES';
+/** Strangers cannot put files on the server, or look for people and records. */
+const isAskable = ({ type }: Field) =>
+  !isComputed(type) && !['FILES', 'USER', 'LINK'].includes(type);
 
 const isBlank = (value: unknown) => typeof value === 'string' && value.trim() === '';
 

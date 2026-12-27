@@ -1,27 +1,31 @@
 import { z } from 'zod';
+import { idParam, NAME_MAX_LENGTH, nameText as name } from './common.js';
+import {
+  CALCULATIONS,
+  FILTER_OPERATORS,
+  MAX_FIELDS,
+  type CellValue,
+  type Choice,
+  type Field,
+  type FieldOptions,
+  type FieldOptionsInput,
+  type FieldResult,
+  type FieldType,
+} from './fields.js';
+import type { WorkspaceRole } from './team.js';
 
+export * from './activity.js';
 export * from './cell-text.js';
+export * from './common.js';
 export * from './csv.js';
 export * from './delimited.js';
+export * from './fields.js';
+export * from './formula.js';
+export * from './team.js';
+export * from './trash.js';
 
-export const NAME_MAX_LENGTH = 100;
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
-
-const name = z
-  .string()
-  .trim()
-  .min(1, 'Enter a name')
-  .max(NAME_MAX_LENGTH)
-  .regex(/^\P{Cc}*$/u, 'Remove line breaks and control characters');
-
-/** Body for creating or renaming a workspace, base or table. */
-export const nameInput = z.strictObject({ name });
-export type NameInput = z.infer<typeof nameInput>;
-
-export const idParam = z.string().regex(/^[a-z]+_[0-9a-z]{16}$/, 'Invalid ID');
-
-export type WorkspaceRole = 'OWNER' | 'MEMBER';
 
 export interface TableSummary {
   id: string;
@@ -35,6 +39,8 @@ export interface BaseSummary {
 
 export interface BaseDetail extends BaseSummary {
   workspaceId: string;
+  /** What the user who asks may do here. */
+  role: WorkspaceRole;
   tables: TableSummary[];
 }
 
@@ -61,14 +67,6 @@ export interface WorkspaceDetail extends WorkspaceSummary {
   bases: BaseSummary[];
 }
 
-export const FIELD_TYPES = ['TEXT', 'NUMBER', 'DATE', 'CHECKBOX', 'SELECT', 'FILES'] as const;
-export type FieldType = (typeof FIELD_TYPES)[number];
-/** Files have no order and no groups. */
-export const canSort = (type: FieldType) => type !== 'FILES';
-
-export const MAX_FIELDS = 200;
-export const MAX_CHOICES = 200;
-export const MAX_TEXT_LENGTH = 100_000;
 export const MAX_RECORDS_PER_WRITE = 500;
 export const MAX_RECORDS_PER_PAGE = 500;
 export const DEFAULT_RECORDS_PER_PAGE = 100;
@@ -77,25 +75,6 @@ export const MAX_CONDITIONS = 20;
 export const MAX_SORTS = 5;
 /** For requests that only name records, such as deleting. */
 export const MAX_IDS_PER_REQUEST = 500;
-export const DEFAULT_FIELD_WIDTH = 200;
-export const MIN_FIELD_WIDTH = 60;
-export const MAX_FIELD_WIDTH = 1000;
-
-/** One option of a SELECT field. Records store its ID, so it can be renamed freely. */
-export interface Choice {
-  id: string;
-  name: string;
-}
-
-export interface Field {
-  id: string;
-  name: string;
-  type: FieldType;
-  /** Column width in pixels. */
-  width: number;
-  /** Empty unless the type is SELECT. */
-  choices: Choice[];
-}
 
 export interface TableDetail extends TableSummary {
   baseId: string;
@@ -112,71 +91,10 @@ export interface SavedView {
 }
 
 export interface TableWithViews extends TableDetail {
+  /** What the user who asks may do here. */
+  role: WorkspaceRole;
   views: SavedView[];
 }
-
-const uniqueNames = (choices: { name: string }[]) =>
-  new Set(choices.map((choice) => choice.name.toLowerCase())).size === choices.length;
-const UNIQUE_CHOICES = 'Choices need different names';
-
-export const createFieldInput = z
-  .strictObject({
-    name,
-    type: z.enum(FIELD_TYPES),
-    choices: z
-      .array(z.strictObject({ name }))
-      .max(MAX_CHOICES)
-      .refine(uniqueNames, UNIQUE_CHOICES)
-      .default([]),
-  })
-  .refine((field) => field.type === 'SELECT' || field.choices.length === 0, {
-    path: ['choices'],
-    message: 'Only a SELECT field has choices',
-  });
-export type CreateFieldInput = z.input<typeof createFieldInput>;
-
-/** `choices` replaces the whole list: keep a choice by sending its ID, add one by leaving it out. */
-export const updateFieldInput = z
-  .strictObject({
-    name: name.optional(),
-    width: z.number().int().min(MIN_FIELD_WIDTH).max(MAX_FIELD_WIDTH).optional(),
-    choices: z
-      .array(z.strictObject({ id: idParam.optional(), name }))
-      .max(MAX_CHOICES)
-      .refine(uniqueNames, UNIQUE_CHOICES)
-      .optional(),
-  })
-  .refine(
-    (field) => Object.values(field).some((value) => value !== undefined),
-    'Nothing to change',
-  );
-export type UpdateFieldInput = z.infer<typeof updateFieldInput>;
-
-/** All field IDs of a table in their new order. */
-export const fieldOrderInput = z.strictObject({ fieldIds: z.array(idParam).max(MAX_FIELDS) });
-export type FieldOrderInput = z.infer<typeof fieldOrderInput>;
-
-/**
- * TEXT: string, NUMBER: number, DATE: "2026-12-31", CHECKBOX: boolean, SELECT: choice ID,
- * FILES: a list that is never empty. Empty cells are null.
- */
-export type CellValue = string | number | boolean | null | Attachment[];
-
-/** A file in a cell. Only the ID counts when a cell is changed. */
-export interface Attachment {
-  id: string;
-  name: string;
-  /** Known for images and PDFs, "application/octet-stream" for everything else. */
-  type: string;
-  /** In bytes. */
-  size: number;
-  /** For people without a login. Works for a few hours. */
-  url?: string;
-}
-
-export const MAX_FILES_PER_CELL = 20;
-/** The types that browsers can show and that cannot contain a program. */
-export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
 
 export const uploadQuery = z.strictObject({
   /** The name of the file. */
@@ -214,21 +132,6 @@ export interface RecordPage {
   /** How many records match in all. Only counted for the first page, null on the others. */
   total: number | null;
 }
-
-/** What each field type can be compared with. Text ignores upper and lower case. */
-export const FILTER_OPERATORS = {
-  TEXT: ['contains', 'notContains', 'is', 'isNot', 'isEmpty', 'isNotEmpty'],
-  NUMBER: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'isEmpty', 'isNotEmpty'],
-  DATE: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'isEmpty', 'isNotEmpty'],
-  CHECKBOX: ['is'],
-  SELECT: ['is', 'isNot', 'isEmpty', 'isNotEmpty'],
-  FILES: ['isNotEmpty', 'isEmpty'],
-} as const satisfies Record<FieldType, readonly string[]>;
-export type FilterOperator = (typeof FILTER_OPERATORS)[FieldType][number];
-
-/** False for operators that only look at whether a cell is empty. */
-export const needsValue = (operator: FilterOperator) =>
-  operator !== 'isEmpty' && operator !== 'isNotEmpty';
 
 // Each value is checked against its field on the server.
 const values = z.record(z.string(), z.unknown());
@@ -317,9 +220,20 @@ export const updateViewInput = createViewInput
   );
 export type UpdateViewInput = z.infer<typeof updateViewInput>;
 
+function isTimeZone(name: string): boolean {
+  try {
+    // Without a letter it would be an offset, which Postgres reads the other way round.
+    return /^[A-Za-z]/.test(name) && Boolean(new Intl.DateTimeFormat('en', { timeZone: name }));
+  } catch {
+    return false;
+  }
+}
+
 export const queryRecordsInput = listRecordsQuery.extend(recordViewInput.shape).extend({
   /** Only records with a date in this range, whatever the filter says. For calendars. */
   within: z.strictObject({ fieldId: idParam, from: z.iso.date(), to: z.iso.date() }).optional(),
+  /** Where the reader is, so that a search finds times as they are shown there. Otherwise UTC. */
+  timeZone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').optional(),
 });
 /** Which records to find, and in which order. */
 export type RecordQuery = Omit<z.infer<typeof queryRecordsInput>, 'limit' | 'cursor'>;
@@ -410,9 +324,6 @@ export const ELEMENT_WIDTHS = [3, 4, 6, 8, 9, 12] as const;
 export type ElementWidth = (typeof ELEMENT_WIDTHS)[number];
 export const ELEMENT_HEIGHTS = ['short', 'medium', 'tall'] as const;
 export type ElementHeight = (typeof ELEMENT_HEIGHTS)[number];
-/** All but "count" need a NUMBER field. */
-export const CALCULATIONS = ['count', 'sum', 'average', 'min', 'max'] as const;
-export type Calculation = (typeof CALCULATIONS)[number];
 export const CHART_SHAPES = ['column', 'bar', 'line', 'donut'] as const;
 export type ChartShape = (typeof CHART_SHAPES)[number];
 export const DATE_INTERVALS = ['day', 'month', 'year'] as const;
@@ -533,8 +444,9 @@ export interface ChartGroup {
 }
 
 export type ElementData =
-  | { kind: 'number'; value: number | null }
-  | { kind: 'chart'; groups: ChartGroup[]; more: boolean }
+  /** `options` say how the numbers are shown. Left out when records are counted. */
+  | { kind: 'number'; value: number | null; options?: FieldResult['options'] }
+  | { kind: 'chart'; groups: ChartGroup[]; more: boolean; options?: FieldResult['options'] }
   | { kind: 'records'; fields: Field[]; page: RecordPage }
   /** Something this element needs was deleted, or does not fit. */
   | { kind: 'broken'; reason: string };
@@ -630,6 +542,7 @@ export interface OpenForm {
     help: string;
     required: boolean;
     choices: Choice[];
+    options: FieldOptions;
   }[];
 }
 
@@ -639,31 +552,6 @@ export const answerInput = z.strictObject({
   website: z.string().max(1000).optional(),
 });
 export type AnswerInput = z.infer<typeof answerInput>;
-
-export const WORKSPACE_ROLES = ['OWNER', 'MEMBER'] as const;
-export const MAX_MEMBERS = 100;
-export const roleInput = z.strictObject({ role: z.enum(WORKSPACE_ROLES) });
-export type RoleInput = z.infer<typeof roleInput>;
-
-export interface WorkspaceMember {
-  id: string;
-  name: string;
-  email: string;
-  role: WorkspaceRole;
-}
-
-export interface WorkspaceTeam {
-  members: WorkspaceMember[];
-  /** The link to join. Only owners get to see it. */
-  invite: { token: string; expiresAt: string } | null;
-}
-
-/** What someone sees who opens the link to join. */
-export interface InviteSummary {
-  workspace: string;
-  /** Whether they are in the workspace already. */
-  joined: boolean;
-}
 
 export const MAX_AUTOMATIONS = 50;
 /** How often one automation can run in 24 hours. Also ends loops between programs. */
@@ -708,8 +596,8 @@ export interface AutomationDetail {
   tableId: string;
   enabled: boolean;
   settings: AutomationSettings;
-  /** Proves to the receiver that a request comes from here. */
-  secret: string;
+  /** Proves to the receiver that a request comes from here. Null for people who cannot build. */
+  secret: string | null;
   /** Whether it was turned off because it failed too often. */
   stopped: boolean;
 }
@@ -770,9 +658,18 @@ export type PlanInput = z.infer<typeof planInput>;
 export interface TablePlan {
   name: string;
   /** Those after "Name", which every table has. */
-  fields: { name: string; type: FieldType; choices?: string[] }[];
-  /** "Name" first, then a value for each field. Choices are given by name. */
+  fields: PlannedField[];
+  /** "Name" first, then a value for each field. Choices and linked records are given by name. */
   rows: CellValue[][];
+}
+
+export interface PlannedField {
+  name: string;
+  type: FieldType;
+  choices?: string[];
+  options?: FieldOptionsInput;
+  /** LINK: the name of a table of the same plan. */
+  linksTo?: string;
 }
 
 export interface BasePlan {

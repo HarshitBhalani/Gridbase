@@ -11,6 +11,7 @@ import { newId } from '../common/id.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { ViewModel } from '../generated/prisma/models.js';
+import { tablesOf } from '../workspaces/roles.js';
 import { matching, sortKeys } from './record-query.js';
 import { TablesService } from './tables.service.js';
 
@@ -54,8 +55,7 @@ export class ViewsService {
     viewId: string,
     { name, view, layout }: UpdateViewInput,
   ): Promise<SavedView> {
-    const tableId = await this.tableOf(userId, viewId);
-    if (view) await this.checkView(userId, tableId, view);
+    await this.checkView(userId, await this.tableOf(userId, viewId), view);
     const updated = await this.prisma.view.update({
       where: { id: viewId },
       data: { name, view: view && toJson(view), layout: layout && toJson(layout) },
@@ -65,23 +65,20 @@ export class ViewsService {
   }
 
   async remove(userId: string, viewId: string): Promise<void> {
-    await this.tableOf(userId, viewId);
+    await this.tables.find({ userId }, await this.tableOf(userId, viewId), 'edit');
     await this.prisma.view.deleteMany({ where: { id: viewId } });
   }
 
-  /** Throws unless the view fits the fields of the table. */
-  private async checkView(userId: string, tableId: string, view: RecordView) {
-    const { fields } = await this.tables.get({ userId }, tableId);
-    matching(fields, view);
-    sortKeys(fields, view.sort);
+  /** Throws unless the person can change views, and the view fits the fields of the table. */
+  private async checkView(userId: string, tableId: string, view: RecordView = {}) {
+    const { sql } = await this.tables.open({ userId }, tableId, 'edit');
+    matching(sql, view);
+    sortKeys(sql, view.sort);
   }
 
   private async tableOf(userId: string, viewId: string): Promise<string> {
     const view = await this.prisma.view.findFirst({
-      where: {
-        id: viewId,
-        table: { base: { workspace: { members: { some: { userId } } } } },
-      },
+      where: { id: viewId, table: tablesOf(userId) },
       select: { tableId: true },
     });
     if (!view) throw new NotFoundException('View not found');

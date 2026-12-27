@@ -7,11 +7,11 @@ import {
   toCsvLines,
   uniqueName,
 } from './csv.js';
-import type { Field, FieldType } from './index.js';
+import { formatCell } from './cell-text.js';
+import { blankField, type CellValue, type Field, type FieldType } from './fields.js';
 
-const field = (type: FieldType): Field => ({ id: 'f', name: 'F', type, width: 200, choices: [] });
 const read = (type: FieldType, text: string, dayFirst = true) =>
-  parseCsvCell(field(type), text, dayFirst);
+  parseCsvCell(blankField(type), text, dayFirst);
 
 describe('parseCsv', () => {
   it('reads the usual delimiters', () => {
@@ -56,6 +56,29 @@ describe('formulas', () => {
   });
 });
 
+it('brings back every kind of cell that it wrote', () => {
+  const choices = [
+    { id: 'opt_1', name: '@home' },
+    { id: 'opt_2', name: '=x, y' },
+  ];
+  const fields: [Partial<Field>, CellValue][] = [
+    [{ type: 'NUMBER' }, -1e-7],
+    [{ type: 'NUMBER', options: { format: 'percent' } }, -0.05],
+    [{ type: 'NUMBER', options: { format: 'duration' } }, -5400],
+    [{ type: 'SELECT', choices }, 'opt_1'],
+    [{ type: 'MULTISELECT', choices }, ['opt_1', 'opt_2']],
+    [{ type: 'MULTISELECT', choices }, ['opt_2']],
+  ];
+  for (const [given, value] of fields) {
+    const field = { ...blankField(given.type!), ...given };
+    const [[cell] = []] = parseCsv(toCsvLines([['Name'], [formatCell(field, value)]])).rows;
+    expect(parseCsvCell(field, cell!, true)).toEqual(value);
+    expect(missingChoices([cell!], choices, true)).toEqual(
+      given.type === 'NUMBER' ? [expect.any(String)] : [],
+    );
+  }
+});
+
 describe('parseCsvCell', () => {
   it('reads dates in the given order', () => {
     expect(read('DATE', '31/12/2026')).toBe('2026-12-31');
@@ -82,6 +105,7 @@ describe('guessColumn', () => {
     [['Yes', 'no', ''], 'CHECKBOX'],
     [['1', '0', '1'], 'NUMBER'],
     [['2026-12-31', ''], 'DATE'],
+    [['2026-12-31 09:30', '2027-01-02T10:00:00Z'], 'DATETIME'],
     [['Open', 'open', 'Closed', 'Open', 'Closed', 'Open'], 'SELECT'],
     [['Asha', 'Ravi', 'Meera'], 'TEXT'],
     [['', ' '], 'TEXT'],
@@ -105,4 +129,7 @@ it('finds the choices that are missing', () => {
     'closed',
     'New',
   ]);
+  expect(
+    missingChoices(['Red, "Blue, dark"', 'red', 'Big, small'], [{ name: 'Big, small' }], true),
+  ).toEqual(['Red', 'Blue, dark']);
 });

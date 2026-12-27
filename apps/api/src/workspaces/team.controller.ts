@@ -1,4 +1,11 @@
-import { idParam, roleInput, type RoleInput } from '@gridbase/shared';
+import {
+  idParam,
+  inviteInput,
+  personId,
+  roleInput,
+  type InviteInput,
+  type RoleInput,
+} from '@gridbase/shared';
 import {
   Body,
   Controller,
@@ -12,13 +19,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
-import { z } from 'zod';
 import { Token, VisitorGuard } from '../common/visitors.js';
 import { TeamService } from './team.service.js';
 
 const Id = () => Param('id', { schema: idParam });
-// Made by Better Auth, so it looks different from the other IDs.
-const MemberId = () => Param('memberId', { schema: z.string().max(100) });
+const MemberId = () => Param('memberId', { schema: personId });
 
 @Controller()
 export class TeamController {
@@ -30,8 +35,12 @@ export class TeamController {
   }
 
   @Put('workspaces/:id/invite')
-  invite(@Session() { user }: UserSession, @Id() id: string) {
-    return this.team.invite(user.id, id);
+  invite(
+    @Session() { user }: UserSession,
+    @Id() id: string,
+    @Body({ schema: inviteInput }) input: InviteInput,
+  ) {
+    return this.team.invite(user.id, id, input);
   }
 
   @Delete('workspaces/:id/invite')

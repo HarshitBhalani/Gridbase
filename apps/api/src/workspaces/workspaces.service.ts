@@ -6,19 +6,22 @@ import type {
   WorkspaceDetail,
   WorkspaceSummary,
 } from '@gridbase/shared';
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { newId } from '../common/id.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { DataTables } from '../tables/data-tables.js';
+import { basesOf, requireBase, requireOwner, roleIn, roleOf } from './roles.js';
 
 const summary = { id: true, name: true } as const;
 const oldestFirst = [{ createdAt: 'asc' }, { id: 'asc' }] as const;
-const detail = {
-  ...summary,
-  workspaceId: true,
-  tables: { select: summary, orderBy: [...oldestFirst] },
-} satisfies Prisma.BaseSelect;
+const detailFor = (userId: string) =>
+  ({
+    ...summary,
+    workspaceId: true,
+    workspace: roleIn(userId),
+    tables: { where: { deletedAt: null }, select: summary, orderBy: [...oldestFirst] },
+  }) satisfies Prisma.BaseSelect;
 
 /**
  * Every method takes the signed-in user's ID and only touches workspaces they belong to.
@@ -49,22 +52,28 @@ export class WorkspacesService {
   }
 
   async get(userId: string, workspaceId: string): Promise<WorkspaceDetail> {
-    const { role, workspace } = await this.membership(userId, workspaceId);
-    return { ...workspace, role };
+    const bases = { where: { deletedAt: null }, select: summary, orderBy: [...oldestFirst] };
+    const membership = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { role: true, workspace: { select: { ...summary, bases } } },
+    });
+    if (!membership) throw new NotFoundException('Workspace not found');
+    return { ...membership.workspace, role: membership.role };
   }
 
   async rename(userId: string, workspaceId: string, name: string): Promise<WorkspaceSummary> {
-    await this.requireOwner(userId, workspaceId);
+    const role = await requireOwner(this.prisma, userId, workspaceId);
     const workspace = await this.prisma.workspace.update({
       where: { id: workspaceId },
       data: { name },
       select: summary,
     });
-    return { ...workspace, role: 'OWNER' };
+    return { ...workspace, role };
   }
 
+  /** For good, together with what is in the trash. */
   async remove(userId: string, workspaceId: string): Promise<void> {
-    await this.requireOwner(userId, workspaceId);
+    await requireOwner(this.prisma, userId, workspaceId);
     await this.dataTables.transaction(async (tx) => {
       // Locks in this order make a table that is being created right now wait, or be included.
       await tx.$queryRaw`SELECT id FROM workspace WHERE id = ${workspaceId} FOR UPDATE`;
@@ -75,7 +84,7 @@ export class WorkspacesService {
   }
 
   async createBase(userId: string, workspaceId: string, name: string): Promise<BaseSummary> {
-    await this.membership(userId, workspaceId);
+    await roleOf(this.prisma, userId, workspaceId, 'build');
     return this.prisma.base.create({
       data: { id: newId('base'), workspaceId, name },
       select: summary,
@@ -85,16 +94,16 @@ export class WorkspacesService {
   /** The bases of all workspaces, those opened last first. */
   async listBases(userId: string): Promise<HomeBase[]> {
     const bases = await this.prisma.base.findMany({
-      where: { workspace: { members: { some: { userId } } } },
+      where: basesOf(userId),
       select: {
-        ...detail,
+        ...detailFor(userId),
         uses: { where: { userId }, select: { openedAt: true, starred: true } },
       },
       orderBy: [...oldestFirst],
     });
     return bases
       .map(({ uses: [use], ...base }) => ({
-        ...base,
+        ...toDetail(base),
         openedAt: use?.openedAt?.toISOString() ?? null,
         starred: use?.starred ?? false,
       }))
@@ -102,7 +111,7 @@ export class WorkspacesService {
   }
 
   async useBase(userId: string, baseId: string, { opened, starred }: BaseUseInput) {
-    await this.getBase(userId, baseId);
+    await requireBase(this.prisma, userId, baseId);
     const use = { openedAt: opened && new Date(), starred };
     await this.prisma.baseUse.upsert({
       where: { userId_baseId: { userId, baseId } },
@@ -113,43 +122,32 @@ export class WorkspacesService {
 
   async getBase(userId: string, baseId: string): Promise<BaseDetail> {
     const base = await this.prisma.base.findFirst({
-      where: { id: baseId, workspace: { members: { some: { userId } } } },
-      select: detail,
+      where: { id: baseId, ...basesOf(userId) },
+      select: detailFor(userId),
     });
     if (!base) throw new NotFoundException('Base not found');
-    return base;
+    return toDetail(base);
   }
 
   async renameBase(userId: string, baseId: string, name: string): Promise<BaseSummary> {
-    await this.getBase(userId, baseId);
+    await requireBase(this.prisma, userId, baseId, 'build');
     return this.prisma.base.update({ where: { id: baseId }, data: { name }, select: summary });
   }
 
+  /** Moves a base to the trash. Everything in it stays as it is until it is removed for good. */
   async removeBase(userId: string, baseId: string): Promise<void> {
-    await this.getBase(userId, baseId);
-    await this.dataTables.transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM base WHERE id = ${baseId} FOR UPDATE`;
-      await this.dataTables.dropAll(tx, { baseId });
-      await tx.base.deleteMany({ where: { id: baseId } });
+    await requireBase(this.prisma, userId, baseId, 'build');
+    await this.prisma.base.updateMany({
+      where: { id: baseId, deletedAt: null },
+      data: { deletedAt: new Date(), deletedBy: userId },
     });
-  }
-
-  private async membership(userId: string, workspaceId: string) {
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId } },
-      select: {
-        role: true,
-        workspace: {
-          select: { ...summary, bases: { select: summary, orderBy: [...oldestFirst] } },
-        },
-      },
-    });
-    if (!membership) throw new NotFoundException('Workspace not found');
-    return membership;
-  }
-
-  private async requireOwner(userId: string, workspaceId: string) {
-    const { role } = await this.membership(userId, workspaceId);
-    if (role !== 'OWNER') throw new ForbiddenException('Only the workspace owner can do this');
   }
 }
+
+type FoundBase = Prisma.BaseGetPayload<{ select: ReturnType<typeof detailFor> }>;
+
+/** Only people who are in the workspace find a base, so there is always a role. */
+const toDetail = ({ workspace, ...base }: FoundBase): BaseDetail => ({
+  ...base,
+  role: workspace.members[0]!.role,
+});

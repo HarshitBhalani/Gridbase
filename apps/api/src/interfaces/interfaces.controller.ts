@@ -25,9 +25,11 @@ import {
   Post,
   Put,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { z } from 'zod';
+import { RecordQueue } from '../common/limits.js';
 import { InterfacesService } from './interfaces.service.js';
 
 const Id = () => Param('id', { schema: idParam });
@@ -57,6 +59,7 @@ export class InterfacesController {
 
   /** Reads only. POST, because an element does not fit in a URL. */
   @Post('bases/:id/element-data')
+  @UseInterceptors(RecordQueue)
   @HttpCode(200)
   preview(
     @Session() { user }: UserSession,
@@ -91,6 +94,7 @@ export class InterfacesController {
   }
 
   @Get('interfaces/:id/view')
+  @UseInterceptors(RecordQueue)
   view(
     @Session() { user }: UserSession,
     @Id() id: string,
@@ -100,6 +104,7 @@ export class InterfacesController {
   }
 
   @Get('interfaces/:id/view/:pageId/:elementId')
+  @UseInterceptors(RecordQueue)
   viewMore(
     @Session() { user }: UserSession,
     @Id() id: string,

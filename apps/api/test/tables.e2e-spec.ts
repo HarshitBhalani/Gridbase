@@ -170,22 +170,6 @@ describe('fields and records', () => {
     expect(await records(id)).toEqual(created);
   });
 
-  it('empties the trash after 7 days', async () => {
-    const { id } = await newTable();
-    const [old, recent] = await addRecords(id, {}, {});
-    const pool = app.get<Pool>(PG_POOL);
-    await pool.query(
-      `UPDATE data."${id}" SET deleted_at = now() - interval '8 days' WHERE id = $1`,
-      [old!.id],
-    );
-    await owner
-      .post(`/api/tables/${id}/records/delete`)
-      .send({ ids: [recent!.id] })
-      .expect(204);
-    const { rows } = await pool.query(`SELECT id FROM data."${id}"`);
-    expect(rows).toEqual([{ id: recent!.id }]);
-  });
-
   it('saves the order and width of fields', async () => {
     const { id, name } = await newTable();
     const price = await addField(id, { name: 'Price', type: 'NUMBER' });
@@ -362,16 +346,28 @@ describe('fields and records', () => {
     expect(await records(mine.id)).toEqual([record]);
   });
 
-  it('drops the Postgres tables when a table, base or workspace is deleted', async () => {
-    const table = await newTable();
-    await owner.delete(`/api/tables/${table.id}`).expect(204);
-    expect(await dataTableExists(table.id)).toBe(false);
+  it('keeps the records of a deleted table, but nobody can reach them', async () => {
+    const { id, name } = await newTable();
+    const [record] = await addRecords(id, { [name.id]: 'A' });
+    await owner.delete(`/api/tables/${id}`).expect(204);
+    expect(await dataTableExists(id)).toBe(true);
+    await owner.get(`/api/tables/${id}`).expect(404);
+    await owner.get(`/api/tables/${id}/records`).expect(404);
+    await owner
+      .post(`/api/tables/${id}/records`)
+      .send({ records: [{ values: {} }] })
+      .expect(404);
+    await owner
+      .post(`/api/tables/${id}/records/delete`)
+      .send({ ids: [record!.id] })
+      .expect(404);
+    await owner.patch(`/api/fields/${name.id}`).send({ name: 'X' }).expect(404);
+    await owner.delete(`/api/tables/${id}`).expect(404);
+    const base = await owner.get(`/api/bases/${baseId}`).expect(200);
+    expect(base.body.tables.map((table: { id: string }) => table.id)).not.toContain(id);
+  });
 
-    const base = await newBase();
-    const inBase = await newTable(base);
-    await owner.delete(`/api/bases/${base}`).expect(204);
-    expect(await dataTableExists(inBase.id)).toBe(false);
-
+  it('drops the Postgres tables when a workspace is deleted', async () => {
     const workspace = await owner.post('/api/workspaces').send({ name: 'Old' });
     const oldBase = await owner
       .post(`/api/workspaces/${workspace.body.id}/bases`)

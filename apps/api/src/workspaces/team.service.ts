@@ -1,5 +1,7 @@
 import {
+  can,
   MAX_MEMBERS,
+  type InviteInput,
   type InviteSummary,
   type WorkspaceRole,
   type WorkspaceTeam,
@@ -28,19 +30,24 @@ export class TeamService {
       this.prisma.invite.findFirst({ where: { workspaceId, expiresAt: { gt: new Date() } } }),
     ]);
     return {
-      members: members.map(({ user, ...member }) => ({ ...user, ...member })),
+      // Those who only read or comment may be from outside.
+      members: members.map(({ user, ...member }) => ({
+        ...user,
+        ...member,
+        email: can(role, 'edit') || user.id === userId ? user.email : null,
+      })),
       invite:
-        role === 'OWNER' && invite
-          ? { token: invite.token, expiresAt: invite.expiresAt.toISOString() }
+        can(role, 'manage') && invite
+          ? { token: invite.token, role: invite.role, expiresAt: invite.expiresAt.toISOString() }
           : null,
     };
   }
 
   /** A new link replaces the one before, which then stops working. */
-  async invite(userId: string, workspaceId: string): Promise<WorkspaceTeam> {
+  async invite(userId: string, workspaceId: string, { role }: InviteInput): Promise<WorkspaceTeam> {
     await requireOwner(this.prisma, userId, workspaceId);
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000);
-    const link = { token: newToken(), expiresAt };
+    const link = { token: newToken(), role, expiresAt };
     await this.prisma.invite.upsert({
       where: { workspaceId },
       create: { workspaceId, ...link },
@@ -55,17 +62,21 @@ export class TeamService {
   }
 
   async findInvite(userId: string, token: string): Promise<InviteSummary> {
-    const { workspaceId, workspace } = await findInvite(this.prisma, token);
-    const joined = await this.prisma.workspaceMember.count({ where: { workspaceId, userId } });
-    return { workspace: workspace.name, joined: joined > 0 };
+    const { workspaceId, workspace, role } = await findInvite(this.prisma, token);
+    const member = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { role: true },
+    });
+    return { workspace: workspace.name, role: member?.role ?? role, joined: member !== null };
   }
 
+  /** Whoever is in the workspace already keeps their role. */
   async join(userId: string, token: string): Promise<{ workspaceId: string }> {
     return this.prisma.$transaction(async (tx) => {
       const { workspaceId } = await findInvite(tx, token);
       await lock(tx, workspaceId);
       // Looked up again: the link may have ended while this waited.
-      await findInvite(tx, token);
+      const { role } = await findInvite(tx, token);
       const others = await tx.workspaceMember.findMany({
         where: { workspaceId },
         select: { userId: true },
@@ -74,11 +85,15 @@ export class TeamService {
       if (others.length >= MAX_MEMBERS) {
         throw new BadRequestException(`A workspace can have up to ${MAX_MEMBERS} members`);
       }
-      await tx.workspaceMember.create({ data: { workspaceId, userId, role: 'MEMBER' } });
+      await tx.workspaceMember.create({ data: { workspaceId, userId, role } });
       return { workspaceId };
     });
   }
 
+  /**
+   * Ends the link to join as well, like `remove`. Otherwise people could leave and join again to get
+   * back the role that they had.
+   */
   async setRole(userId: string, workspaceId: string, memberId: string, role: WorkspaceRole) {
     await this.prisma.$transaction(async (tx) => {
       await requireOwner(tx, userId, workspaceId);
@@ -89,6 +104,7 @@ export class TeamService {
         data: { role },
       });
       if (count === 0) throw new NotFoundException('Member not found');
+      await tx.invite.deleteMany({ where: { workspaceId } });
     });
   }
 
@@ -100,6 +116,7 @@ export class TeamService {
       await lock(tx, workspaceId);
       await requireOtherOwner(tx, workspaceId, memberId);
       await tx.workspaceMember.deleteMany({ where: { workspaceId, userId: memberId } });
+      if (memberId !== userId) await tx.invite.deleteMany({ where: { workspaceId } });
       await tx.baseUse.deleteMany({ where: { userId: memberId, base: { workspaceId } } });
     });
   }
@@ -121,7 +138,7 @@ async function requireOtherOwner(tx: Prisma.TransactionClient, workspaceId: stri
 async function findInvite(db: Db, token: string) {
   const invite = await db.invite.findFirst({
     where: { token, expiresAt: { gt: new Date() } },
-    select: { workspaceId: true, workspace: { select: { name: true } } },
+    select: { workspaceId: true, role: true, workspace: { select: { name: true } } },
   });
   if (!invite)
     throw new NotFoundException('This invitation is no longer valid. Ask for a new one.');

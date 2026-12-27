@@ -1,5 +1,7 @@
 import {
   idParam,
+  isComputed,
+  numberOptionsOf,
   uploadQuery,
   type CreateRecordsInput,
   type Field,
@@ -9,6 +11,7 @@ import {
 import {
   Body,
   Controller,
+  createParamDecorator,
   Get,
   HttpCode,
   Inject,
@@ -19,6 +22,7 @@ import {
   Req,
   UseGuards,
   UseInterceptors,
+  type ExecutionContext,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -38,9 +42,9 @@ import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { FilesService } from '../files/files.service.js';
 import { RecordsService } from '../tables/records.service.js';
-import { fieldSelect, toField } from '../tables/field-values.js';
 import { TablesService } from '../tables/tables.service.js';
 import { ApiKeyGuard, WorkspaceConcurrency, ReadAccess } from './api-key.guard.js';
+import type { KeyInUse } from './api-keys.service.js';
 import { FieldNames } from './field-names.js';
 import {
   answers,
@@ -60,6 +64,11 @@ import {
 
 const BaseId = () => Param('baseId', { schema: idParam });
 const TableId = () => Param('tableId', { schema: idParam });
+/** The history of a record tells which key changed it. */
+const KeyId = createParamDecorator(
+  (_: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<{ apiKey: KeyInUse }>().apiKey.id,
+);
 
 /** The guard has already made sure that the key belongs to `baseId`. */
 @ApiTags('Bases and records')
@@ -84,25 +93,13 @@ export class PublicApiController {
   @ApiOperation({ summary: 'Get the base with all its tables and fields' })
   @ApiOkResponse({ standardSchema: answers.base })
   async getBase(@BaseId() baseId: string): Promise<PublicBase> {
-    const { tables, ...base } = await this.prisma.base.findUniqueOrThrow({
+    const base = await this.prisma.base.findUniqueOrThrow({
       where: { id: baseId },
-      select: {
-        id: true,
-        name: true,
-        tables: {
-          select: {
-            id: true,
-            name: true,
-            fields: { select: fieldSelect, orderBy: { position: 'asc' } },
-          },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        },
-      },
+      select: { id: true, name: true },
     });
-    return {
-      ...base,
-      tables: tables.map((table) => toTable({ ...table, fields: table.fields.map(toField) })),
-    };
+    const tables: PublicTable[] = [];
+    for await (const { table } of this.tables.openAll(baseId)) tables.push(toTable(table));
+    return { ...base, tables };
   }
 
   @Get('tables/:tableId')
@@ -162,12 +159,13 @@ export class PublicApiController {
   async createRecords(
     @BaseId() baseId: string,
     @TableId() tableId: string,
+    @KeyId() by: string,
     @Query({ schema: keysQuery }) { keys }: KeysQuery,
     @Body({ schema: createBody }) body: CreateRecordsInput,
   ) {
     const names = await this.names(baseId, tableId, keys);
     const records = body.records.map(({ values }) => ({ values: names.toValues(values) }));
-    const created = await this.records.create({ baseId }, tableId, { records });
+    const created = await this.records.create({ baseId, by }, tableId, { records });
     return created.map((record) => names.toRecord(record));
   }
 
@@ -180,12 +178,13 @@ export class PublicApiController {
   async updateRecords(
     @BaseId() baseId: string,
     @TableId() tableId: string,
+    @KeyId() by: string,
     @Query({ schema: keysQuery }) { keys }: KeysQuery,
     @Body({ schema: updateBody }) body: UpdateRecordsInput,
   ) {
     const names = await this.names(baseId, tableId, keys);
     const records = body.records.map(({ id, values }) => ({ id, values: names.toValues(values) }));
-    const updated = await this.records.update({ baseId }, tableId, { records });
+    const updated = await this.records.update({ baseId, by }, tableId, { records });
     return updated.map((record) => names.toRecord(record));
   }
 
@@ -200,9 +199,10 @@ export class PublicApiController {
   deleteRecords(
     @BaseId() baseId: string,
     @TableId() tableId: string,
+    @KeyId() by: string,
     @Body({ schema: deleteBody }) { ids }: DeleteBody,
   ) {
-    return this.records.remove({ baseId }, tableId, ids);
+    return this.records.remove({ baseId, by }, tableId, ids);
   }
 
   @Post('tables/:tableId/files')
@@ -237,11 +237,22 @@ function toTable({ id, name, fields }: { id: string; name: string; fields: Field
   return {
     id,
     name,
-    fields: fields.map((field) => ({
-      id: field.id,
-      name: field.name,
-      type: field.type,
-      choices: field.choices,
-    })),
+    fields: fields.map((field) => {
+      const { format, currency, decimals, max } = numberOptionsOf(field);
+      return {
+        id: field.id,
+        name: field.name,
+        type: field.type,
+        choices: field.choices,
+        readOnly: isComputed(field.type) || undefined,
+        format,
+        currency,
+        decimals,
+        max,
+        linkedTableId: field.type === 'LINK' ? field.options.tableId : undefined,
+        resultType: field.result?.type,
+        problem: field.result?.problem,
+      };
+    }),
   };
 }

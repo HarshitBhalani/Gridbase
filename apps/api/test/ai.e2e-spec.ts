@@ -43,7 +43,10 @@ describe('ai', () => {
 
   async function join(workspaceId: string) {
     const member = await signedInClient(app);
-    const { body } = await owner.put(`/api/workspaces/${workspaceId}/invite`).expect(200);
+    const { body } = await owner
+      .put(`/api/workspaces/${workspaceId}/invite`)
+      .send({ role: 'CREATOR' })
+      .expect(200);
     await member.post(`/api/invites/${body.invite.token}/join`).expect(200);
     return member;
   }
@@ -154,6 +157,33 @@ describe('ai', () => {
       expect(asked!.messages[0]!.content).toContain('Clients of my studio');
       expect(asked!.system).not.toContain('Clients of my studio');
       expect((await owner.get('/api/bases')).body).toHaveLength(1);
+    });
+
+    it('can have formats and links', async () => {
+      await connect().expect(200);
+      const none = { choices: [], format: null, currency: null, linksTo: null };
+      const client = { ...none, name: 'Client', type: 'LINK', linksTo: 'Clients' };
+      const price = { ...none, name: 'Price', type: 'NUMBER', format: 'currency', currency: 'EUR' };
+      const orders = {
+        name: 'Orders',
+        fields: [client, price],
+        records: [['First', 'Harbor Coffee', '12.5']],
+      };
+      claude.reply = () => ({ answer: { ...answer, tables: [...answer.tables, orders] } });
+      const { body } = await plan().expect(200);
+      expect(body.tables[1]).toEqual({
+        name: 'Orders',
+        fields: [
+          { name: 'Client', type: 'LINK', choices: [], linksTo: 'Clients' },
+          {
+            name: 'Price',
+            type: 'NUMBER',
+            choices: [],
+            options: { format: 'currency', currency: 'EUR' },
+          },
+        ],
+        rows: [['First', ['Harbor Coffee'], 12.5]],
+      });
     });
 
     it('needs a description that makes sense', async () => {
@@ -272,6 +302,21 @@ describe('ai', () => {
         ({ values }: { values: Record<string, unknown> }) => values[mood],
       );
       expect(moods).toEqual([null, null, null]);
+    });
+
+    it('works for several choices, but not for what Gridbase works out', async () => {
+      await connect().expect(200);
+      const path = `tables/${base.tableId}/fields`;
+      const choices = [{ name: 'Web' }, { name: 'Print' }];
+      const tags = await base.send(path, { name: 'Tags', type: 'MULTISELECT', choices });
+      claude.reply = () => ({ answer: { cells: [{ value: ['print', 'Radio'], record: 1 }] } });
+      const { body } = await fill({ fieldId: tags.id }).expect(200);
+      expect(body).toEqual({ cells: [{ id: ids[0], value: [tags.choices[1].id] }] });
+
+      const number = await base.send(path, { name: 'No.', type: 'AUTONUMBER' });
+      const refused = await fill({ fieldId: number.id }).expect(400);
+      expect(refused.body.message).toMatch('Gridbase works out No.');
+      expect(claude.asked).toHaveLength(1);
     });
 
     it('works for members, with fields and records of this table', async () => {

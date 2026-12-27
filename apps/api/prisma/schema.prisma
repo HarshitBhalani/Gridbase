@@ -19,6 +19,7 @@ model User {
   accounts      Account[]
   memberships   WorkspaceMember[]
   baseUses      BaseUse[]
+  comments      Comment[]
 
   @@unique([email])
   @@map("user")
@@ -82,9 +83,13 @@ model RateLimit {
   @@map("rateLimit")
 }
 
+/// What each role may do: see packages/shared/src/team.ts
 enum WorkspaceRole {
   OWNER
-  MEMBER
+  CREATOR
+  EDITOR
+  COMMENTER
+  VIEWER
 }
 
 model Workspace {
@@ -116,11 +121,13 @@ model WorkspaceMember {
 
 /// A link that lets whoever has it join a workspace.
 model Invite {
-  workspaceId String    @id
-  token       String    @unique
+  workspaceId String        @id
+  token       String        @unique
+  /// What whoever joins with it becomes.
+  role        WorkspaceRole
   expiresAt   DateTime
-  createdAt   DateTime  @default(now())
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt   DateTime      @default(now())
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@map("invite")
 }
@@ -145,6 +152,9 @@ model Base {
   name        String
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
+  /// Set while it is in the trash, together with who put it there.
+  deletedAt   DateTime?
+  deletedBy   String?
   workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   tables      Table[]
   apiKeys     ApiKey[]
@@ -171,17 +181,22 @@ model BaseUse {
 
 /// The records live in their own Postgres table, `data.<id>`. See src/tables/data-tables.ts.
 model Table {
-  id          String       @id
+  id          String         @id
   baseId      String
   name        String
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  base        Base         @relation(fields: [baseId], references: [id], onDelete: Cascade)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  /// Set while it is in the trash.
+  deletedAt   DateTime?
+  deletedBy   String?
+  base        Base           @relation(fields: [baseId], references: [id], onDelete: Cascade)
   fields      Field[]
   views       View[]
   forms       Form[]
   files       File[]
   automations Automation[]
+  comments    Comment[]
+  changes     RecordChange[]
 
   @@index([baseId])
   @@map("table")
@@ -255,6 +270,7 @@ model File {
   @@map("file")
 }
 
+/// See packages/shared/src/fields.ts
 enum FieldType {
   TEXT
   NUMBER
@@ -262,6 +278,19 @@ enum FieldType {
   CHECKBOX
   SELECT
   FILES
+  DATETIME
+  MULTISELECT
+  USER
+  LINK
+  FORMULA
+  ROLLUP
+  LOOKUP
+  BUTTON
+  AUTONUMBER
+  CREATED_AT
+  UPDATED_AT
+  CREATED_BY
+  UPDATED_BY
 }
 
 model Field {
@@ -269,16 +298,58 @@ model Field {
   tableId   String
   name      String
   type      FieldType
-  /// SELECT only: [{ "id": "opt_...", "name": "..." }]
+  /// SELECT and MULTISELECT only: [{ "id": "opt_...", "name": "..." }]
   choices   Json      @default("[]")
+  /// FieldOptions in packages/shared
+  options   Json      @default("{}")
   position  Int
   width     Int       @default(200)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+  /// Set while it is in the trash. Its column stays until then.
+  deletedAt DateTime?
+  deletedBy String?
   table     Table     @relation(fields: [tableId], references: [id], onDelete: Cascade)
 
-  @@unique([tableId, name])
+  /// Names of fields that are not in the trash are unique, see TablesService.
+  @@index([tableId])
   @@map("field")
+}
+
+/// What people write about a record.
+model Comment {
+  id        String    @id
+  tableId   String
+  recordId  String
+  userId    String
+  text      String
+  createdAt DateTime  @default(now())
+  editedAt  DateTime?
+  table     Table     @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tableId, recordId])
+  @@index([userId])
+  @@map("comment")
+}
+
+/// What was done to a record. Kept for HISTORY_DAYS.
+model RecordChange {
+  id        BigInt   @id @default(autoincrement())
+  tableId   String
+  recordId  String
+  /// ChangeAction in packages/shared
+  action    String
+  /// The ID of a person, an API key or a form.
+  by        String?
+  /// ChangedCell[] in packages/shared
+  cells     Json     @default("[]")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  table     Table    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId, recordId, id])
+  @@index([createdAt])
+  @@map("record_change")
 }
 
 /// A saved search, filter and sort order of a table.

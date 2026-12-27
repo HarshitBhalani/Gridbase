@@ -1,6 +1,8 @@
 import type {
+  CellValue,
   CreateRecordsInput,
   Field,
+  FieldType,
   QueryRecordsInput,
   RecordPage,
   TableRecord,
@@ -12,13 +14,16 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { sql, type Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { newId } from '../common/id.js';
-import { attachFiles } from './attach-files.js';
 import { DataTables, type DataDatabase } from './data-tables.js';
-import { createValueParser, toField } from './field-values.js';
+import { createValueParser, type ValueParser } from './field-values.js';
+import { addHistory, changedCells } from './history.js';
+import { lockLinks, saveLinks } from './links.js';
 import { EventQueue, RecordEvents } from './record-events.js';
 import { afterCursor, matching, readCursor, sortKeys, toCursor } from './record-query.js';
+import { toColumns } from './stored-values.js';
+import { loadTable, type TableSql } from './table-sql.js';
 import { TablesService, type Scope } from './tables.service.js';
 
 type Row = Record<string, unknown> & {
@@ -28,6 +33,17 @@ type Row = Record<string, unknown> & {
   updated_at: Date;
 };
 
+/** What a change to records works with. All of it is part of one transaction. */
+interface Write {
+  db: Transaction<DataDatabase>;
+  table: TableSql;
+  /** Who makes the change. */
+  by: string | null;
+  parse: ValueParser;
+  /** Takes note of what happens, for automations. */
+  events: EventQueue;
+}
+
 @Injectable()
 export class RecordsService {
   constructor(
@@ -36,17 +52,24 @@ export class RecordsService {
     private readonly events: RecordEvents,
   ) {}
 
-  async list(scope: Scope, tableId: string, query: QueryRecordsInput): Promise<RecordPage> {
-    const { fields } = await this.tables.get(scope, tableId);
-    const keys = sortKeys(fields, query.sort);
+  /** With all fields, or only with those that are asked for. */
+  async list(
+    scope: Scope,
+    tableId: string,
+    query: QueryRecordsInput,
+    fieldIds?: string[],
+  ): Promise<RecordPage> {
+    const { sql: table } = await this.tables.open(scope, tableId);
+    const fields = table.fields.filter(({ id }) => fieldIds?.includes(id) ?? true);
+    const keys = sortKeys(table, query.sort);
     const position = query.cursor === undefined ? undefined : readCursor(keys, query.cursor);
     const matches = this.dataTables.db
       .selectFrom(asTable(tableId))
       .where('deleted_at', 'is', null)
-      .where(matching(fields, query));
+      .where(matching(table, query));
 
     let page = matches
-      .select(columns(fields))
+      .select(columns(table, fields, query.limit))
       .select(keys.map(({ expression }, index) => expression.as(`sort_${index}`)));
     if (position) page = page.where(afterCursor(keys, position));
     for (const { order } of keys) page = page.orderBy(order);
@@ -71,30 +94,15 @@ export class RecordsService {
   }
 
   async find(scope: Scope, tableId: string, id: string): Promise<TableRecord> {
-    const { fields } = await this.tables.get(scope, tableId);
-    const row = await this.dataTables.db
-      .selectFrom(asTable(tableId))
-      .select(columns(fields))
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst()
-      .catch(reportFailedRead);
-    if (!row) throw new NotFoundException(`Record not found: ${id}`);
-    return toRecord(row as Row, fields);
+    const [record] = await this.findAll(scope, tableId, [id]);
+    if (!record) throw new NotFoundException(`Record not found: ${id}`);
+    return record;
   }
 
   /** Those that still exist, in the order they were added. */
   async findAll(scope: Scope, tableId: string, ids: string[]): Promise<TableRecord[]> {
-    const { fields } = await this.tables.get(scope, tableId);
-    const rows = await this.dataTables.db
-      .selectFrom(asTable(tableId))
-      .select(columns(fields))
-      .where('id', 'in', ids)
-      .where('deleted_at', 'is', null)
-      .orderBy('seq')
-      .execute()
-      .catch(reportFailedRead);
-    return (rows as Row[]).map((row) => toRecord(row, fields));
+    const { sql: table } = await this.tables.open(scope, tableId);
+    return readRecords(this.dataTables.db, table, ids).catch(reportFailedRead);
   }
 
   async create(
@@ -102,15 +110,30 @@ export class RecordsService {
     tableId: string,
     { records }: CreateRecordsInput,
   ): Promise<TableRecord[]> {
-    return this.write(scope, tableId, async (db, fields, parse, events) => {
-      const parsed = await parse(records);
-      const rows = await db
+    return this.write(scope, tableId, async ({ db, table, by, parse, events }) => {
+      const parsed = records.map(({ values }) => ({ id: newId('rec'), after: parse(values) }));
+      const given = fieldsIn(table, parsed);
+      await lockLinks(db, given);
+      const stored = await toColumns(
+        db,
+        tableId,
+        given,
+        parsed.map(({ after }) => after),
+      );
+      await db
         .insertInto(asTable(tableId))
-        .values(parsed.map((values) => ({ id: newId('rec'), ...values })))
-        .returning(columns(fields))
+        .values(
+          parsed.map(({ id }, index) => ({
+            id,
+            created_by: by,
+            updated_by: by,
+            ...stored[index],
+          })),
+        )
         .execute();
-      await events.add('created', rows);
-      return (rows as Row[]).map((row) => toRecord(row, fields));
+      await saveLinks(db, given, parsed);
+      await events.add('created', parsed);
+      return this.inOrder(db, table, parsed);
     });
   }
 
@@ -120,33 +143,52 @@ export class RecordsService {
     tableId: string,
     { records }: UpdateRecordsInput,
   ): Promise<TableRecord[]> {
-    return this.write(scope, tableId, async (db, fields, parse, events) => {
-      const values = await parse(records);
-      const parsed = records.map(({ id }, index) => ({ id, values: values[index]! }));
-      const before = (await events.isWatched('changed'))
-        ? await lockedRecords(db, tableId, fields, records)
-        : undefined;
-      const updated = new Map<string, TableRecord>();
-      // Always in the same order, so two overlapping updates cannot block each other forever.
-      for (const { id, values } of parsed.toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
-        const row = await db
+    return this.write(scope, tableId, async ({ db, table, by, parse, events }) => {
+      const parsed = records.map(({ id, values }) => ({ id, after: parse(values) }));
+      const given = fieldsIn(table, parsed);
+      await lockLinks(db, given);
+      // Nobody else can change these records from here on.
+      const old = await readRecords(
+        db,
+        table,
+        parsed.map(({ id }) => id),
+        { fields: given, lock: true },
+      );
+      const before = new Map(old.map((record) => [record.id, record]));
+      const missing = parsed.find(({ id }) => !before.has(id));
+      if (missing) throw new NotFoundException(`Record not found: ${missing.id}`);
+
+      const stored = await toColumns(
+        db,
+        tableId,
+        given,
+        parsed.map(({ after }) => after),
+      );
+      for (const [index, { id }] of parsed.entries()) {
+        await db
           .updateTable(asTable(tableId))
-          .set({ ...values, updated_at: sql`now()` })
+          .set({ ...stored[index], updated_at: sql`now()`, updated_by: by })
           .where('id', '=', id)
-          .where('deleted_at', 'is', null)
-          .returning(columns(fields))
-          .executeTakeFirst();
-        if (!row) throw new NotFoundException(`Record not found: ${id}`);
-        updated.set(id, toRecord(row as Row, fields));
+          .execute();
       }
-      if (before) {
-        const changes = records.map(({ id }) => ({
-          id,
-          fieldIds: changedFields(fields, before.get(id)!, updated.get(id)!),
-        }));
-        await events.add('changed', changes);
-      }
-      return records.map(({ id }) => updated.get(id)!);
+      await saveLinks(
+        db,
+        given,
+        parsed.map((record) => ({ ...record, before: before.get(record.id)!.values })),
+      );
+      const updated = await this.inOrder(db, table, parsed);
+      const changes = updated
+        .map((record) => ({
+          id: record.id,
+          cells: changedCells(given, before.get(record.id)!, record),
+        }))
+        .filter(({ cells }) => cells.length > 0);
+      await addHistory(db, tableId, by, 'changed', changes);
+      await events.add(
+        'changed',
+        changes.map(({ id, cells }) => ({ id, fieldIds: cells.map(({ fieldId }) => fieldId) })),
+      );
+      return updated;
     });
   }
 
@@ -155,38 +197,36 @@ export class RecordsService {
    * Records that are already gone are ignored, so a repeated request is harmless.
    */
   async remove(scope: Scope, tableId: string, ids: string[]): Promise<void> {
-    await this.write(scope, tableId, async (db, _fields, _parse, events) => {
+    await this.write(scope, tableId, async ({ db, by, events }) => {
       const found = await lockRecords(db, tableId, ids);
       if (found.length === 0) return;
       const deleted = await db
         .updateTable(asTable(tableId))
-        .set({ deleted_at: sql`now()` })
+        .set({ deleted_at: sql`now()`, deleted_by: by })
         .where('id', 'in', found)
         .where('deleted_at', 'is', null)
         .returning('id')
         .execute();
+      await addHistory(db, tableId, by, 'deleted', deleted);
       await events.add('deleted', deleted);
-      await db
-        .deleteFrom(asTable(tableId))
-        .where('deleted_at', '<', sql<Date>`now() - ${TRASH_PERIOD}::interval`)
-        .execute();
     });
   }
 
   /** Puts deleted records back in their old place. If one is gone for good, none are restored. */
   async restore(scope: Scope, tableId: string, ids: string[]): Promise<void> {
-    await this.write(scope, tableId, async (db, _fields, _parse, events) => {
+    await this.write(scope, tableId, async ({ db, by, events }) => {
       const found = await lockRecords(db, tableId, ids);
       if (found.length !== new Set(ids).size) {
         throw new NotFoundException('These records can no longer be restored');
       }
       const restored = await db
         .updateTable(asTable(tableId))
-        .set({ deleted_at: null })
+        .set({ deleted_at: null, deleted_by: null })
         .where('id', 'in', found)
         .where('deleted_at', 'is not', null)
         .returning('id')
         .execute();
+      await addHistory(db, tableId, by, 'restored', restored);
       // For whoever was told that they are gone, they are new.
       await events.add('created', restored);
     });
@@ -195,94 +235,88 @@ export class RecordsService {
   private async write<T>(
     scope: Scope,
     tableId: string,
-    run: (
-      db: Transaction<DataDatabase>,
-      fields: Field[],
-      /** Checks the values and turns them into what is stored. */
-      parse: (records: { values: Record<string, unknown> }[]) => Promise<Record<string, unknown>[]>,
-      /** Takes note of what happens, for automations. */
-      events: EventQueue,
-    ) => Promise<T>,
+    run: (write: Write) => Promise<T>,
   ): Promise<T> {
-    await this.tables.get(scope, tableId);
+    await this.tables.find(scope, tableId, 'edit');
     let events: EventQueue | undefined;
     const result = await this.dataTables.db.transaction().execute(async (db) => {
       // Fields cannot change until this write is done, so values are checked against what is
       // really there. Other writes are not blocked.
       const { rows: locked } = await sql`
-        select id from public."table" where id = ${tableId} for share`.execute(db);
+        select id from public."table"
+        where id = ${tableId} and "deletedAt" is null for share`.execute(db);
       if (locked.length === 0) throw new NotFoundException('Table not found');
-      const { rows } = await sql<Parameters<typeof toField>[0]>`
-        select id, name, type, width, choices from public.field
-        where "tableId" = ${tableId} order by position`.execute(db);
-      const fields = rows.map(toField);
-      const parse = createValueParser(fields);
-      events = new EventQueue(db, tableId, fields);
-      const parseAll = (records: { values: Record<string, unknown> }[]) =>
-        attachFiles(
-          db,
-          tableId,
-          fields,
-          records.map(({ values }) => parse(values)),
-        );
-      return run(db, fields, parseAll, events);
+      const table = await loadTable(db, tableId);
+      events = new EventQueue(db, table);
+      const by = 'userId' in scope ? scope.userId : (scope.by ?? null);
+      return run({ db, table, by, parse: createValueParser(table.fields), events });
     });
     if (events?.used) this.events.announce();
     return result;
   }
+
+  private async inOrder(db: Transaction<DataDatabase>, table: TableSql, records: { id: string }[]) {
+    const found = await readRecords(
+      db,
+      table,
+      records.map(({ id }) => id),
+    );
+    const byId = new Map(found.map((record) => [record.id, record]));
+    return records.map(({ id }) => byId.get(id)!);
+  }
 }
 
-const TRASH_PERIOD = '7 days';
+/** Those that are used in at least one of the records. */
+const fieldsIn = (table: TableSql, records: { after: Record<string, CellValue> }[]) =>
+  table.fields.filter(({ id }) => records.some(({ after }) => after[id] !== undefined));
 
-/** Locks in ID order, like `update` does, so overlapping requests cannot block each other. */
+/** Records that are not in the trash, in the order they were added. */
+async function readRecords(
+  db: Kysely<DataDatabase>,
+  table: TableSql,
+  ids: string[],
+  { fields = table.fields, lock = false } = {},
+): Promise<TableRecord[]> {
+  const query = db
+    .selectFrom(asTable(table.tableId))
+    .select(columns(table, fields, ids.length))
+    .where('id', 'in', ids)
+    .where('deleted_at', 'is', null);
+  // Locks are always taken in ID order, so overlapping requests cannot block each other forever.
+  const rows = await (lock ? query.orderBy('id').forNoKeyUpdate() : query.orderBy('seq')).execute();
+  return (rows as Row[]).map((row) => toRecord(row, fields));
+}
+
+/** Also finds those in the trash. */
 async function lockRecords(db: Transaction<DataDatabase>, tableId: string, ids: string[]) {
   const rows = await db
     .selectFrom(asTable(tableId))
     .select('id')
     .where('id', 'in', ids)
     .orderBy('id')
-    .forUpdate()
+    .forNoKeyUpdate()
     .execute();
   return rows.map(({ id }) => id);
 }
 
-/** The records as they are before a change, which nobody else can change meanwhile. */
-async function lockedRecords(
-  db: Transaction<DataDatabase>,
-  tableId: string,
-  fields: Field[],
-  records: { id: string }[],
-): Promise<Map<string, TableRecord>> {
-  const ids = records.map(({ id }) => id);
-  const rows = await db
-    .selectFrom(asTable(tableId))
-    .select(columns(fields))
-    .where('id', 'in', ids)
-    .orderBy('id')
-    .forUpdate()
-    .execute();
-  return new Map((rows as Row[]).map((row) => [row.id, toRecord(row, fields)]));
-}
-
-const changedFields = (fields: Field[], before: TableRecord, after: TableRecord) =>
-  fields
-    .map(({ id }) => id)
-    .filter((id) => JSON.stringify(before.values[id]) !== JSON.stringify(after.values[id]));
-
 export const asTable = (tableId: string) => tableId as `tbl_${string}`;
 
-/** Dates are read as text: the driver would turn them into a moment in the server's time zone. */
-function columns(fields: Field[]) {
+/**
+ * How many characters all formulas, buttons and lookups of a request may give together. What people
+ * enter takes as much space in the database, but these can make a lot out of nothing.
+ */
+const MAX_COMPUTED = 10_000_000;
+const GROWING = new Set<FieldType>(['FORMULA', 'BUTTON', 'LOOKUP']);
+
+function columns(table: TableSql, fields: Field[], records: number) {
+  const growing = fields.filter(({ type }) => GROWING.has(type)).length;
+  const room = Math.floor(MAX_COMPUTED / (Math.max(records, 1) * Math.max(growing, 1)));
   return [
     'id' as const,
     'seq' as const,
     'created_at' as const,
     'updated_at' as const,
-    ...fields.map(({ id, type }) =>
-      type === 'DATE'
-        ? sql<string | null>`to_char(${sql.ref(id)}, 'YYYY-MM-DD')`.as(id)
-        : sql<unknown>`${sql.ref(id)}`.as(id),
-    ),
+    ...fields.map((field) => table.cell(field, room).as(field.id)),
   ];
 }
 
