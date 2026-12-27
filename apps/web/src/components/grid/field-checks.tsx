@@ -15,18 +15,20 @@ export function FieldChecks({ legend, fields, value, onChange }: FieldChecksProp
   return (
     <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
       <legend className="mb-2 text-muted-foreground">{legend}</legend>
-      {fields.map(({ id, name, type }) => (
-        <label key={id} className="flex min-w-0 cursor-pointer items-center gap-2">
+      {fields.map((field) => (
+        <label key={field.id} className="flex min-w-0 cursor-pointer items-center gap-2">
           <input
             type="checkbox"
             className="size-4 shrink-0 accent-blue-600"
-            checked={value.includes(id)}
+            checked={value.includes(field.id)}
             onChange={({ target }) =>
-              onChange(target.checked ? [...value, id] : value.filter((other) => other !== id))
+              onChange(
+                target.checked ? [...value, field.id] : value.filter((other) => other !== field.id),
+              )
             }
           />
-          <FieldIcon type={type} />
-          <span className="truncate">{name}</span>
+          <FieldIcon field={field} />
+          <span className="truncate">{field.name}</span>
         </label>
       ))}
     </fieldset>

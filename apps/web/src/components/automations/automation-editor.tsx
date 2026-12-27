@@ -5,12 +5,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Menu } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { tableQuery } from '@/components/interfaces/element-settings';
 import { ItemMenu } from '@/components/item-menu';
 import { QueryState } from '@/components/query-state';
 import { SideList } from '@/components/side-list';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { tableQuery } from '@/lib/tables';
 import { useSidebar } from '@/lib/use-sidebar';
 import { AutomationForm } from './automation-form';
 import { automationPath, NewAutomationDialog } from './new-automation-dialog';
@@ -21,10 +21,12 @@ interface AutomationEditorProps {
   tables: TableSummary[];
   automations: AutomationDetail[];
   automation: AutomationDetail;
+  /** Whether the role of the person allows more than looking at it. */
+  canChange: boolean;
 }
 
 export function AutomationEditor(props: AutomationEditorProps) {
-  const { baseId, tables, automations, automation } = props;
+  const { baseId, tables, automations, automation, canChange } = props;
   const router = useRouter();
   const queryClient = useQueryClient();
   const table = useQuery(tableQuery(automation.tableId));
@@ -61,7 +63,7 @@ export function AutomationEditor(props: AutomationEditorProps) {
         }))}
         currentId={automation.id}
         createLabel="Create an automation"
-        onCreate={() => setCreating(true)}
+        onCreate={canChange ? () => setCreating(true) : undefined}
       />
       <div className="min-w-0 flex-1 overflow-y-auto bg-muted/60 p-3 sm:p-8">
         <div className="mx-auto flex max-w-2xl flex-col gap-6">
@@ -82,17 +84,30 @@ export function AutomationEditor(props: AutomationEditorProps) {
               chevron
               kind="automation"
               name={automation.name}
+              canChange={canChange}
               deleteWarning="It stops at once. The records stay."
               onRename={(name) => update({ name })}
               onDelete={remove}
             />
           </div>
+          {!canChange && (
+            <p className="text-muted-foreground">
+              Only owners and creators can change automations.
+            </p>
+          )}
           <QueryState query={table}>
             {(detail) => (
-              <AutomationForm automation={automation} table={detail} onUpdate={update} />
+              <fieldset disabled={!canChange} className="min-w-0">
+                <AutomationForm
+                  automation={automation}
+                  table={detail}
+                  canChange={canChange}
+                  onUpdate={update}
+                />
+              </fieldset>
             )}
           </QueryState>
-          <Runs automationId={automation.id} />
+          <Runs automationId={automation.id} canRepeat={canChange} />
         </div>
       </div>
       <NewAutomationDialog

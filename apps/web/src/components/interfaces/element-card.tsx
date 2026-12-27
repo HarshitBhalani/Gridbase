@@ -1,5 +1,6 @@
 import {
-  formatCell,
+  showCell,
+  valueTypeOf,
   type ElementData,
   type Field,
   type TableRecord,
@@ -49,10 +50,15 @@ export function ElementCard({ element, onOpen, loadMore }: ElementCardProps) {
   const { data } = element;
   const heading = title && <h2 className="truncate text-sm font-medium">{title}</h2>;
   if (data.kind === 'number') {
+    const text = formatNumber(data.value, data.options);
+    // A long amount gets smaller instead of losing its last digits.
+    const fontSize = `clamp(1.125rem, ${160 / text.length}cqi, 2.25rem)`;
     return (
-      <div className={cn(card, 'justify-between gap-3 p-5')}>
+      <div className={cn(card, '@container justify-between gap-3 p-5')}>
         {heading}
-        <p className="truncate text-4xl font-semibold tracking-tight">{formatNumber(data.value)}</p>
+        <p className="truncate leading-10 font-semibold tracking-tight" style={{ fontSize }}>
+          {text}
+        </p>
       </div>
     );
   }
@@ -77,6 +83,7 @@ export function ElementCard({ element, onOpen, loadMore }: ElementCardProps) {
           shape={element.type === 'chart' ? element.shape : 'column'}
           title={title}
           groups={data.groups}
+          options={data.options}
         />
         {data.more && (
           <p className="text-xs text-muted-foreground">
@@ -148,11 +155,11 @@ function Records({ element, heading, data: { fields, page }, onOpen, loadMore }:
                     cell,
                     'text-left font-medium',
                     isGrid ? 'bg-muted' : 'h-9 bg-background text-xs text-muted-foreground',
-                    field.type === 'NUMBER' && 'text-right',
+                    valueTypeOf(field) === 'NUMBER' && 'text-right',
                   )}
                 >
                   <span className="inline-flex max-w-full items-center gap-2">
-                    {isGrid && <FieldIcon type={field.type} />}
+                    {isGrid && <FieldIcon field={field} />}
                     <span className="truncate">{field.name}</span>
                   </span>
                 </th>
@@ -172,12 +179,15 @@ function Records({ element, heading, data: { fields, page }, onOpen, loadMore }:
                 {fields.map((field, column) => (
                   <td
                     key={field.id}
-                    className={cn(cell, field.type === 'NUMBER' && 'text-right tabular-nums')}
+                    className={cn(
+                      cell,
+                      valueTypeOf(field) === 'NUMBER' && 'text-right tabular-nums',
+                    )}
                   >
                     {column === 0 && onOpen && (
                       <button
                         type="button"
-                        aria-label={`Open ${formatCell(field, record.values[field.id] ?? null) || 'record'}`}
+                        aria-label={`Open ${showCell(field, record.values[field.id] ?? null) || 'record'}`}
                         className="absolute inset-0 cursor-pointer outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
                         onClick={() => onOpen({ editIn: element.editIn, fields, records, index })}
                       />

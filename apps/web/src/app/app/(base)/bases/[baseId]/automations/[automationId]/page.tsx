@@ -1,17 +1,19 @@
 'use client';
 
+import { can } from '@gridbase/shared';
 import { useQuery } from '@tanstack/react-query';
 import { use } from 'react';
 import { AutomationEditor } from '@/components/automations/automation-editor';
 import { BaseShell } from '@/components/base-shell';
 import { NotFound, QueryState } from '@/components/query-state';
 import { api } from '@/lib/api';
+import { baseQuery } from '@/lib/tables';
 
 export default function AutomationPage({
   params,
 }: PageProps<'/app/bases/[baseId]/automations/[automationId]'>) {
   const { baseId, automationId } = use(params);
-  const base = useQuery({ queryKey: ['base', baseId], queryFn: () => api.getBase(baseId) });
+  const base = useQuery(baseQuery(baseId));
   const automations = useQuery({
     queryKey: ['automations', baseId],
     queryFn: () => api.listAutomations(baseId),
@@ -22,7 +24,7 @@ export default function AutomationPage({
   return (
     <BaseShell baseId={baseId} tab="automations">
       <QueryState query={base}>
-        {({ tables }) => (
+        {({ tables, role }) => (
           <QueryState query={automations}>
             {(all) => {
               const automation = all.find(({ id }) => id === automationId);
@@ -35,6 +37,7 @@ export default function AutomationPage({
                   tables={tables}
                   automations={all}
                   automation={automation}
+                  canChange={can(role, 'build')}
                 />
               );
             }}

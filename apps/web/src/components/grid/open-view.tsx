@@ -1,4 +1,9 @@
-import type { TableRecord, TableWithViews, ViewLayout } from '@gridbase/shared';
+import {
+  emptyValue,
+  type TableRecord,
+  type TableWithViews,
+  type ViewLayout,
+} from '@gridbase/shared';
 import { useEffect, type ReactNode, type RefObject } from 'react';
 import { RecordPanel } from '@/components/records/record-panel';
 import { Button } from '@/components/ui/button';
@@ -33,6 +38,8 @@ export interface OpenView {
   notice: string | undefined;
   setNotice: (notice: string | undefined) => void;
   fieldActions: ReturnType<typeof useFields>;
+  /** What the role of the person allows. */
+  can: { edit: boolean; build: boolean; comment: boolean };
   /** The record in the panel. */
   openedId: string | undefined;
   setOpenedId: (id: string | undefined) => void;
@@ -101,7 +108,7 @@ interface OpenedRecordProps {
 }
 
 export function OpenedRecord({ view, records, onMove, onClose }: OpenedRecordProps) {
-  const { table, editor, status, openedId, setOpenedId } = view;
+  const { table, editor, status, openedId, setOpenedId, can } = view;
   const index = records.findIndex(({ id }) => id === openedId);
   const record = records[index];
   const go = (to: number) => {
@@ -123,18 +130,27 @@ export function OpenedRecord({ view, records, onMove, onClose }: OpenedRecordPro
       // Hidden fields too: this is the place to see all of a record.
       fields={table.fields}
       onClose={close}
-      onChange={({ id: fieldId }, after) => {
-        if (!record) return;
-        const before = record.values[fieldId] ?? null;
-        void editor.apply({ changes: [{ id: record.id, fieldId, before, after }] });
-      }}
+      role={table.role}
+      onChange={
+        can.edit
+          ? ({ id: fieldId, type }, after) => {
+              if (!record) return;
+              const before = record.values[fieldId] ?? emptyValue(type);
+              void editor.apply({ changes: [{ id: record.id, fieldId, before, after }] });
+            }
+          : undefined
+      }
       error={status.error ? `Not saved. ${status.error}` : undefined}
       onPrevious={go(index - 1)}
       onNext={go(index + 1)}
-      onDelete={() => {
-        if (record) void editor.apply({ deleted: [record.id] });
-        close();
-      }}
+      onDelete={
+        can.edit
+          ? () => {
+              if (record) void editor.apply({ deleted: [record.id] });
+              close();
+            }
+          : undefined
+      }
     />
   );
 }

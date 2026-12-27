@@ -1,18 +1,20 @@
 'use client';
 
-import type { BaseDetail, TableSummary } from '@gridbase/shared';
+import { can, type BaseDetail, type TableSummary } from '@gridbase/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileSpreadsheet, Plus, Star, Table2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AccountMenu } from '@/components/account';
+import { BackupDialog } from '@/components/backup-dialog';
 import { BLANK, createFrom } from '@/components/home/templates';
 import { ItemMenu } from '@/components/item-menu';
 import { Logo } from '@/components/logo';
 import { NameDialog } from '@/components/name-dialog';
 import { TeamDialog } from '@/components/team-dialog';
 import { Tile } from '@/components/tile';
+import { BaseTrashDialog } from '@/components/trash/base-trash';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -22,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { api } from '@/lib/api';
 import { baseLink, useBases } from '@/lib/bases';
+import { baseQuery } from '@/lib/tables';
 import { tintOf } from '@/lib/tints';
 import { cn } from '@/lib/utils';
 
@@ -35,13 +38,12 @@ interface BaseShellProps {
 export function BaseShell({ baseId, tab, children }: BaseShellProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: base } = useQuery({
-    queryKey: ['base', baseId],
-    queryFn: () => api.getBase(baseId),
-  });
+  const { data: base } = useQuery(baseQuery(baseId));
   const { query, refresh, star } = useBases();
   const starred = query.data?.find(({ id }) => id === baseId)?.starred ?? false;
   const name = base?.name ?? '';
+  const [dialog, setDialog] = useState<'trash' | 'backup'>();
+  const close = (open: boolean) => !open && setDialog(undefined);
 
   useEffect(() => {
     // Only for the order of the bases on the home page, so a failure does not matter.
@@ -83,7 +85,16 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
               chevron
               kind="base"
               name={name}
+              canChange={can(base.role, 'build')}
               deleteWarning="All tables in it are deleted too."
+              actions={[
+                ...(can(base.role, 'edit')
+                  ? [{ label: 'Trash', onSelect: () => setDialog('trash') }]
+                  : []),
+                ...(can(base.role, 'build')
+                  ? [{ label: 'Download a backup', onSelect: () => setDialog('backup') }]
+                  : []),
+              ]}
               onRename={async (next) => {
                 await api.rename('bases', baseId, next);
                 void queryClient.invalidateQueries({ queryKey: ['base', baseId] });
@@ -124,6 +135,8 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
           </span>
         </div>
       </header>
+      <BaseTrashDialog baseId={baseId} open={dialog === 'trash'} onOpenChange={close} />
+      {base && <BackupDialog base={base} open={dialog === 'backup'} onOpenChange={close} />}
       {children}
     </main>
   );
@@ -133,13 +146,16 @@ export function BaseShell({ baseId, tab, children }: BaseShellProps) {
 export function TableTabs({ baseId, tableId }: { baseId: string; tableId?: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: base } = useQuery({
-    queryKey: ['base', baseId],
-    queryFn: () => api.getBase(baseId),
-  });
+  const { data: base } = useQuery(baseQuery(baseId));
+  const canBuild = can(base?.role, 'build');
   const { refresh } = useBases();
   const changed = () =>
-    Promise.all([queryClient.invalidateQueries({ queryKey: ['base', baseId] }), refresh()]);
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['base', baseId] }),
+      // Links to a table come and go with it.
+      queryClient.invalidateQueries({ queryKey: ['table'] }),
+      refresh(),
+    ]);
 
   async function remove({ id }: TableSummary) {
     await api.remove('tables', id);
@@ -161,7 +177,8 @@ export function TableTabs({ baseId, tableId }: { baseId: string; tableId?: strin
               key={id}
               className={cn(
                 'flex shrink-0 items-center rounded-t-md',
-                current ? 'bg-background pr-1 text-foreground' : 'hover:bg-foreground/5',
+                current ? 'bg-background text-foreground' : 'hover:bg-foreground/5',
+                current && canBuild && 'pr-1',
               )}
             >
               <Link
@@ -169,7 +186,8 @@ export function TableTabs({ baseId, tableId }: { baseId: string; tableId?: strin
                 aria-current={current ? 'page' : undefined}
                 className={cn(
                   'flex h-full max-w-52 items-center rounded-t-md px-3 text-[0.8125rem] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
-                  current && 'pr-1 font-semibold',
+                  current && 'font-semibold',
+                  current && canBuild && 'pr-1',
                 )}
               >
                 <span className="truncate">{name}</span>
@@ -179,6 +197,7 @@ export function TableTabs({ baseId, tableId }: { baseId: string; tableId?: strin
                   chevron
                   kind="table"
                   name={name}
+                  canChange={canBuild}
                   deleteWarning="All records in it are deleted too."
                   onRename={async (next) => {
                     await api.rename('tables', id, next);
@@ -194,7 +213,9 @@ export function TableTabs({ baseId, tableId }: { baseId: string; tableId?: strin
           );
         })}
       </nav>
-      <AddTable baseId={baseId} onAdded={changed} labelled={base?.tables.length === 0} />
+      {canBuild && (
+        <AddTable baseId={baseId} onAdded={changed} labelled={base?.tables.length === 0} />
+      )}
     </div>
   );
 }

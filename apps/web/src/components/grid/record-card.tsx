@@ -1,5 +1,5 @@
-import { formatCell, type Field, type TableRecord } from '@gridbase/shared';
-import type { DragEvent } from 'react';
+import { showCell, type Field, type TableRecord } from '@gridbase/shared';
+import type { DragEvent, KeyboardEvent } from 'react';
 import { barAt, tintAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
 import { FieldIcon } from './field-icon';
@@ -11,6 +11,7 @@ interface RecordProps {
   fields: Field[];
   /** The SELECT field that records get their colour from. */
   colorField: Field | undefined;
+  canDrag: boolean;
   dragged: boolean;
   onOpen: () => void;
   onDragStart: () => void;
@@ -21,17 +22,19 @@ const colorOf = ({ values }: TableRecord, field: Field | undefined) =>
   field ? field.choices.findIndex(({ id }) => id === values[field.id]) : -1;
 
 const nameOf = (record: TableRecord, [first]: Field[]) =>
-  (first && formatCell(first, record.values[first.id] ?? null)) || 'Unnamed record';
+  (first && showCell(first, record.values[first.id] ?? null)) || 'Unnamed record';
 
 /** Not a button element, which some browsers do not let people drag. */
-function handles(name: string, { onOpen, onDragStart, onDragEnd }: RecordProps) {
+function handles(name: string, { canDrag, onOpen, onDragStart, onDragEnd }: RecordProps) {
   return {
     role: 'button',
     tabIndex: 0,
     'aria-label': `Open ${name}`,
-    draggable: true,
+    draggable: canDrag,
     onClick: onOpen,
-    onKeyDown: (event: { key: string; preventDefault: () => void }) => {
+    onKeyDown: (event: KeyboardEvent) => {
+      // Links inside have keys of their own.
+      if (event.target !== event.currentTarget) return;
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
       onOpen();
@@ -71,7 +74,7 @@ export function RecordCard(props: RecordProps) {
           title={field.name}
           className="flex min-w-0 items-center gap-2 text-[0.8rem] text-foreground/80"
         >
-          <FieldIcon type={field.type} />
+          <FieldIcon field={field} />
           <CellContent field={field} value={record.values[field.id] ?? null} lines={2} />
         </div>
       ))}

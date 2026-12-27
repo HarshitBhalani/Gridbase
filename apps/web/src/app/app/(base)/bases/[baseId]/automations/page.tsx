@@ -1,5 +1,6 @@
 'use client';
 
+import { can } from '@gridbase/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Zap } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -9,16 +10,18 @@ import {
   NewAutomationDialog,
 } from '@/components/automations/new-automation-dialog';
 import { BaseShell } from '@/components/base-shell';
+import { BuiltList } from '@/components/built-list';
 import { NothingYet } from '@/components/nothing-yet';
 import { QueryState } from '@/components/query-state';
 import { api } from '@/lib/api';
+import { baseQuery } from '@/lib/tables';
 
 /** Goes on to the first automation. Only a base without automations stays here. */
 export default function AutomationsPage({ params }: PageProps<'/app/bases/[baseId]/automations'>) {
   const { baseId } = use(params);
   const router = useRouter();
   const [creating, setCreating] = useState(false);
-  const base = useQuery({ queryKey: ['base', baseId], queryFn: () => api.getBase(baseId) });
+  const base = useQuery(baseQuery(baseId));
   const automations = useQuery({
     queryKey: ['automations', baseId],
     queryFn: () => api.listAutomations(baseId),
@@ -32,10 +35,19 @@ export default function AutomationsPage({ params }: PageProps<'/app/bases/[baseI
   return (
     <BaseShell baseId={baseId} tab="automations">
       <QueryState query={base}>
-        {({ tables }) => (
+        {({ tables, role }) => (
           <QueryState query={automations}>
-            {() =>
-              !first && (
+            {() => {
+              if (first) return null;
+              if (!can(role, 'build')) {
+                return (
+                  <BuiltList
+                    title="Automations"
+                    text="No automations yet. Owners and creators can make one."
+                  />
+                );
+              }
+              return (
                 <>
                   <NothingYet
                     icon={Zap}
@@ -54,8 +66,8 @@ export default function AutomationsPage({ params }: PageProps<'/app/bases/[baseI
                     />
                   )}
                 </>
-              )
-            }
+              );
+            }}
           </QueryState>
         )}
       </QueryState>

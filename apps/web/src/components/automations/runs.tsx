@@ -31,7 +31,7 @@ function resultOf({ status, answer, problem, nextAttemptAt }: AutomationRun) {
 }
 
 /** What an automation has done lately. */
-export function Runs({ automationId }: { automationId: string }) {
+export function Runs({ automationId, canRepeat }: { automationId: string; canRepeat: boolean }) {
   const { data: runs } = useQuery({
     queryKey: runsKey(automationId),
     queryFn: () => api.listRuns(automationId),
@@ -64,7 +64,7 @@ export function Runs({ automationId }: { automationId: string }) {
                   {run.attempts > 1 && `, ${run.attempts} attempts`}
                 </span>
               </span>
-              {run.status !== 'WAITING' && (
+              {canRepeat && run.status !== 'WAITING' && (
                 <Button
                   variant="ghost"
                   size="sm"

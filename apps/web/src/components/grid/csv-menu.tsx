@@ -16,10 +16,12 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { api } from '@/lib/api';
 import { ImportDialog } from './import-dialog';
+import type { OpenView } from './open-view';
 import type { TableEditor } from './table-editor';
 
 interface CsvMenuProps {
   table: TableDetail;
+  can: OpenView['can'];
   /** The search, filter and sort order on screen. */
   view: RecordView;
   editor: TableEditor;
@@ -29,7 +31,15 @@ interface CsvMenuProps {
   importNow: boolean;
 }
 
-export function CsvMenu({ table, view, editor, reloadTable, onNotice, importNow }: CsvMenuProps) {
+export function CsvMenu({
+  table,
+  can,
+  view,
+  editor,
+  reloadTable,
+  onNotice,
+  importNow,
+}: CsvMenuProps) {
   const [importing, setImporting] = useState(importNow);
   const [exporting, setExporting] = useState(false);
 
@@ -56,7 +66,9 @@ export function CsvMenu({ table, view, editor, reloadTable, onNotice, importNow 
           <ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-auto">
-          <DropdownMenuItem onClick={() => setImporting(true)}>Import a file</DropdownMenuItem>
+          {can.edit && (
+            <DropdownMenuItem onClick={() => setImporting(true)}>Import a file</DropdownMenuItem>
+          )}
           <DropdownMenuItem disabled={table.fields.length === 0} onClick={() => void exportCsv()}>
             Export {JSON.stringify(view) === '{}' ? 'all records' : 'the records shown'}
           </DropdownMenuItem>
@@ -66,6 +78,7 @@ export function CsvMenu({ table, view, editor, reloadTable, onNotice, importNow 
         open={importing}
         onOpenChange={setImporting}
         table={table}
+        canBuild={can.build}
         editor={editor}
         reloadTable={reloadTable}
         onDone={(count) =>

@@ -1,4 +1,10 @@
-import { VIEW_TYPES, type SavedView, type TableWithViews, type ViewType } from '@gridbase/shared';
+import {
+  can,
+  VIEW_TYPES,
+  type SavedView,
+  type TableWithViews,
+  type ViewType,
+} from '@gridbase/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
@@ -90,6 +96,7 @@ export function useViews({ table, active, draft, onReset }: UseViewsProps) {
 
   return {
     table,
+    canSave: can(table.role, 'edit'),
     active,
     path,
     type: layout.type ?? ('grid' as const),
@@ -107,12 +114,12 @@ type Views = ReturnType<typeof useViews>;
 
 /** Shown while the open view differs from what is saved. */
 export function ViewChanges({ views }: { views: Views }) {
-  const { active, type, changed, save, reset, naming, setNaming, create } = views;
+  const { canSave, active, type, changed, save, reset, naming, setNaming, create } = views;
   return (
     <>
       {changed && (
         <div className="flex items-center gap-1">
-          {active && (
+          {canSave && active && (
             <Button
               variant="outline"
               size="sm"
@@ -122,9 +129,11 @@ export function ViewChanges({ views }: { views: Views }) {
               Save changes
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setNaming(type)}>
-            Save as new view
-          </Button>
+          {canSave && (
+            <Button variant="outline" size="sm" onClick={() => setNaming(type)}>
+              Save as new view
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={reset}>
             Reset
           </Button>
@@ -147,7 +156,7 @@ export function ViewChanges({ views }: { views: Views }) {
 }
 
 export function ViewSidebar({ views }: { views: Views }) {
-  const { table, active, path, setNaming, rename, remove } = views;
+  const { table, canSave, active, path, setNaming, rename, remove } = views;
   const [find, setFind] = useState('');
   const matches = (name: string) => name.toLowerCase().includes(find.trim().toLowerCase());
 
@@ -166,22 +175,26 @@ export function ViewSidebar({ views }: { views: Views }) {
 
   return (
     <aside className="flex w-60 shrink-0 flex-col gap-1 border-r bg-background p-2">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<Button variant="ghost" className="h-9 justify-start gap-2.5 px-2 font-normal" />}
-        >
-          <ListPlus />
-          Create a view
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-auto min-w-44">
-          {VIEW_TYPES.map((type) => (
-            <DropdownMenuItem key={type} onClick={() => setNaming(type)}>
-              <ViewIcon type={type} />
-              {types[type].name}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {canSave && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button variant="ghost" className="h-9 justify-start gap-2.5 px-2 font-normal" />
+            }
+          >
+            <ListPlus />
+            Create a view
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="w-auto min-w-44">
+            {VIEW_TYPES.map((type) => (
+              <DropdownMenuItem key={type} onClick={() => setNaming(type)}>
+                <ViewIcon type={type} />
+                {types[type].name}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       <label className="flex h-9 items-center gap-2.5 px-2 text-muted-foreground">
         <Search className="size-4 shrink-0" />
         <Input
@@ -204,6 +217,7 @@ export function ViewSidebar({ views }: { views: Views }) {
               <ItemMenu
                 kind="view"
                 name={item.name}
+                canChange={canSave}
                 deleteWarning="The records stay."
                 onRename={(name) => rename(item.id, name)}
                 onDelete={() => remove(item)}

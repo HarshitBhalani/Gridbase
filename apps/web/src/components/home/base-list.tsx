@@ -1,6 +1,6 @@
 'use client';
 
-import type { HomeBase } from '@gridbase/shared';
+import { can, type HomeBase } from '@gridbase/shared';
 import { LayoutGrid, List, Star } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
@@ -155,6 +155,7 @@ function Actions({ base }: { base: HomeBase }) {
       <ItemMenu
         kind="base"
         name={base.name}
+        canChange={can(base.role, 'build')}
         deleteWarning="All tables in it are deleted too."
         onRename={(name) => api.rename('bases', base.id, name).then(refresh)}
         onDelete={() => api.remove('bases', base.id).then(refresh)}

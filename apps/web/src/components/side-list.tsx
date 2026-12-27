@@ -11,7 +11,8 @@ interface SideListProps {
   items: { id: string; name: string; href: string; note?: string }[];
   currentId: string;
   createLabel: string;
-  onCreate: () => void;
+  /** Not for people who can only look. */
+  onCreate?: () => void;
 }
 
 /** Everything of one kind in a base, beside the one that is open. */
@@ -20,14 +21,16 @@ export function SideList(props: SideListProps) {
   return (
     <div {...sidebar.props}>
       <aside className="flex w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-background p-2">
-        <Button
-          variant="ghost"
-          className="h-9 justify-start gap-2.5 px-2 font-normal"
-          onClick={onCreate}
-        >
-          <ListPlus />
-          {createLabel}
-        </Button>
+        {onCreate && (
+          <Button
+            variant="ghost"
+            className="h-9 justify-start gap-2.5 px-2 font-normal"
+            onClick={onCreate}
+          >
+            <ListPlus />
+            {createLabel}
+          </Button>
+        )}
         <nav aria-label={label} className="flex flex-col gap-0.5">
           {items.map(({ id, name, href, note }) => (
             <Link

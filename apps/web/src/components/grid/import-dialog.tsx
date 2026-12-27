@@ -1,6 +1,7 @@
 import {
+  blankField,
   guessColumn,
-  FIELD_TYPES,
+  hasChoices,
   MAX_CHOICES,
   MAX_FIELDS,
   missingChoices,
@@ -25,11 +26,21 @@ import {
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { api, type RecordValues } from '@/lib/api';
-import { typeLabels } from './field-dialog';
+import { typeLabels } from './field-kinds';
 import type { TableEditor } from './table-editor';
 
 const MAX_FILE_MB = 50;
 const MAX_ROWS = 100_000;
+/** Those that a text is enough for. */
+const TYPES: FieldType[] = [
+  'TEXT',
+  'NUMBER',
+  'DATE',
+  'DATETIME',
+  'CHECKBOX',
+  'SELECT',
+  'MULTISELECT',
+];
 
 interface Column {
   name: string;
@@ -47,6 +58,8 @@ interface ImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   table: TableDetail;
+  /** Whether new fields and choices can be added. */
+  canBuild: boolean;
   editor: TableEditor;
   reloadTable: () => Promise<unknown>;
   onDone: (count: number) => void;
@@ -69,7 +82,8 @@ interface ImportProps extends Omit<ImportDialogProps, 'open' | 'onOpenChange'> {
   onClose: () => void;
 }
 
-function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: ImportProps) {
+function Import(props: ImportProps) {
+  const { table, canBuild, editor, reloadTable, onDone, busy, setBusy, onClose } = props;
   const [columns, setColumns] = useState<Column[]>([]);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
@@ -89,7 +103,7 @@ function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: 
       if (csv.rows.length > MAX_ROWS) {
         throw new Error(`Import up to ${MAX_ROWS.toLocaleString()} rows at a time.`);
       }
-      setColumns(toColumns(csv, targetsIn(table.fields)));
+      setColumns(toColumns(csv, targetsIn(table.fields), canBuild));
     } catch (reason) {
       setError(messageOf(reason));
     }
@@ -155,7 +169,8 @@ function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: 
         if (!column.target) continue;
         const type = newType(column);
         let field = table.fields.find(({ id }) => id === column.target);
-        const choices = missingChoices(column.cells, field?.choices ?? []).map((name) => ({
+        const several = (type ?? field?.type) === 'MULTISELECT';
+        const choices = missingChoices(column.cells, field?.choices ?? [], several).map((name) => ({
           name,
         }));
         if (type) {
@@ -164,11 +179,11 @@ function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: 
           field = await api.createField(table.id, {
             name,
             type,
-            choices: type === 'SELECT' ? choices : [],
+            choices: hasChoices(type) ? choices : [],
           });
           // If something fails later, a second try uses this field instead of adding another.
           change(index, { target: field.id });
-        } else if (field?.type === 'SELECT' && choices.length > 0) {
+        } else if (canBuild && field && hasChoices(field.type) && choices.length > 0) {
           field = await api.updateField(field.id, { choices: [...field.choices, ...choices] });
         }
         if (!field) throw new Error('A field was deleted meanwhile. Choose the file again.');
@@ -214,6 +229,7 @@ function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: 
                   key={index}
                   column={column}
                   fields={targetsIn(table.fields)}
+                  canBuild={canBuild}
                   disabled={busy}
                   onChange={(changes) => change(index, changes)}
                 />
@@ -245,15 +261,15 @@ function Import({ table, editor, reloadTable, onDone, busy, setBusy, onClose }: 
 interface ColumnRowProps {
   column: Column;
   fields: Field[];
+  canBuild: boolean;
   disabled: boolean;
   onChange: (changes: Partial<Column>) => void;
 }
 
-function ColumnRow({ column, fields, disabled, onChange }: ColumnRowProps) {
+function ColumnRow({ column, fields, canBuild, disabled, onChange }: ColumnRowProps) {
   const { name, cells, target, dayFirst } = column;
   const field = fields.find(({ id }) => id === target);
   const type = field?.type ?? newType(column);
-  const existing = field?.choices;
 
   const sample = useMemo(() => {
     const values: string[] = [];
@@ -266,8 +282,9 @@ function ColumnRow({ column, fields, disabled, onChange }: ColumnRowProps) {
 
   const note = useMemo(() => {
     if (!type) return '';
-    if (type === 'SELECT') {
-      const missing = missingChoices(cells, existing ?? []).length;
+    if (hasChoices(type) && canBuild) {
+      const existing = field?.choices;
+      const missing = missingChoices(cells, existing ?? [], type === 'MULTISELECT').length;
       if (missing + (existing?.length ?? 0) > MAX_CHOICES) {
         return `More than ${MAX_CHOICES} choices. Use a text field instead.`;
       }
@@ -275,13 +292,13 @@ function ColumnRow({ column, fields, disabled, onChange }: ColumnRowProps) {
         ? `Adds ${missing} new ${missing === 1 ? 'choice' : 'choices'}.`
         : '';
     }
-    const like: Field = { id: '', name: '', type, width: 0, choices: [] };
+    const like = field ?? blankField(type);
     const wrong = cells.filter(
       (cell) => parseCsvCell(like, cell, dayFirst ?? true) === undefined,
     ).length;
     if (wrong === 0) return '';
     return `${wrong.toLocaleString()} ${wrong === 1 ? 'value does' : 'values do'} not fit and will be empty.`;
-  }, [cells, type, existing, dayFirst]);
+  }, [cells, type, field, canBuild, dayFirst]);
 
   return (
     <tr className="border-t align-top">
@@ -297,13 +314,15 @@ function ColumnRow({ column, fields, disabled, onChange }: ColumnRowProps) {
           onChange={(event) => onChange({ target: event.target.value })}
         >
           <option value="">Leave out</option>
-          <optgroup label="New field">
-            {FIELD_TYPES.filter((item) => item !== 'FILES').map((item) => (
-              <option key={item} value={`new:${item}`}>
-                New {typeLabels[item].toLowerCase()} field
-              </option>
-            ))}
-          </optgroup>
+          {canBuild && (
+            <optgroup label="New field">
+              {TYPES.map((item) => (
+                <option key={item} value={`new:${item}`}>
+                  New {typeLabels[item].toLowerCase()} field
+                </option>
+              ))}
+            </optgroup>
+          )}
           {fields.length > 0 && (
             <optgroup label="Existing field">
               {fields.map(({ id, name: label }) => (
@@ -331,16 +350,15 @@ function ColumnRow({ column, fields, disabled, onChange }: ColumnRowProps) {
   );
 }
 
-/** A CSV file cannot contain other files. */
-const targetsIn = (fields: Field[]) => fields.filter(({ type }) => type !== 'FILES');
+const targetsIn = (fields: Field[]) => fields.filter(({ type }) => TYPES.includes(type));
 
-function toColumns({ columns, rows }: CsvFile, fields: Field[]): Column[] {
+function toColumns({ columns, rows }: CsvFile, fields: Field[], canBuild: boolean): Column[] {
   const preferDayFirst = navigator.language !== 'en-US';
   return columns.map((name, index) => {
     const cells = rows.map((row) => row[index] ?? '');
     const { type, dayFirst } = guessColumn(cells, preferDayFirst);
     const field = fields.find((other) => other.name.toLowerCase() === name.toLowerCase());
-    return { name, cells, target: field?.id ?? `new:${type}`, dayFirst };
+    return { name, cells, target: field?.id ?? (canBuild ? `new:${type}` : ''), dayFirst };
   });
 }
 

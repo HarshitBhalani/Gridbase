@@ -1,7 +1,8 @@
 'use client';
 
+import { can } from '@gridbase/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { use } from 'react';
+import { use, type ReactNode } from 'react';
 import { Activity } from '@/components/api-access/activity';
 import { KeyList } from '@/components/api-access/key-list';
 import { NewKeyButton } from '@/components/api-access/new-key-dialog';
@@ -10,11 +11,39 @@ import { CopyButton } from '@/components/copy-button';
 import { PageHeader } from '@/components/page-header';
 import { QueryState } from '@/components/query-state';
 import { api } from '@/lib/api';
+import { baseQuery } from '@/lib/tables';
 
 export default function ApiPage({ params }: PageProps<'/app/bases/[baseId]/api'>) {
   const { baseId } = use(params);
+  const base = useQuery(baseQuery(baseId));
+  return (
+    <BaseShell baseId={baseId} tab="api">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-5 py-8 sm:px-8 sm:py-10">
+          <QueryState query={base}>
+            {({ tables, role }) => {
+              const start = <GettingStarted baseId={baseId} tableId={tables[0]?.id} />;
+              if (can(role, 'manage')) return <Access baseId={baseId}>{start}</Access>;
+              return (
+                <>
+                  <PageHeader title="API" />
+                  {start}
+                  <p className="text-muted-foreground">
+                    This needs a key. Only an owner of the workspace can make one.
+                  </p>
+                </>
+              );
+            }}
+          </QueryState>
+        </div>
+      </div>
+    </BaseShell>
+  );
+}
+
+/** Only owners make keys, and see what was done with them. */
+function Access({ baseId, children }: { baseId: string; children: ReactNode }) {
   const queryClient = useQueryClient();
-  const base = useQuery({ queryKey: ['base', baseId], queryFn: () => api.getBase(baseId) });
   const queryKey = ['api-access', baseId];
   const access = useQuery({
     queryKey,
@@ -30,41 +59,31 @@ export default function ApiPage({ params }: PageProps<'/app/bases/[baseId]/api'>
   const refresh = () => queryClient.invalidateQueries({ queryKey });
 
   return (
-    <BaseShell baseId={baseId} tab="api">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-5 py-8 sm:px-8 sm:py-10">
-          <QueryState query={base}>
-            {({ tables }) => (
-              <QueryState query={access}>
-                {({ keys, activity }) => (
-                  <>
-                    <PageHeader title="API">
-                      <NewKeyButton
-                        onCreate={async (input) => {
-                          const key = await api.createApiKey(baseId, input);
-                          void refresh();
-                          return key;
-                        }}
-                      />
-                    </PageHeader>
-                    <GettingStarted baseId={baseId} tableId={tables[0]?.id} />
-                    <section className="flex flex-col gap-3">
-                      <h2 className="text-lg font-semibold">Keys</h2>
-                      <KeyList
-                        keys={keys}
-                        now={access.dataUpdatedAt}
-                        onRevoke={(id) => api.revokeApiKey(id).then(refresh)}
-                      />
-                    </section>
-                    <Activity activity={activity} keys={keys} onRefresh={refresh} />
-                  </>
-                )}
-              </QueryState>
-            )}
-          </QueryState>
-        </div>
-      </div>
-    </BaseShell>
+    <QueryState query={access}>
+      {({ keys, activity }) => (
+        <>
+          <PageHeader title="API">
+            <NewKeyButton
+              onCreate={async (input) => {
+                const key = await api.createApiKey(baseId, input);
+                void refresh();
+                return key;
+              }}
+            />
+          </PageHeader>
+          {children}
+          <section className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold">Keys</h2>
+            <KeyList
+              keys={keys}
+              now={access.dataUpdatedAt}
+              onRevoke={(id) => api.revokeApiKey(id).then(refresh)}
+            />
+          </section>
+          <Activity activity={activity} keys={keys} onRefresh={refresh} />
+        </>
+      )}
+    </QueryState>
   );
 }
 

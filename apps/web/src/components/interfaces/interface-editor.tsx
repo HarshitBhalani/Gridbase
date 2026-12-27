@@ -36,10 +36,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
+import { tableQuery } from '@/lib/tables';
 import { useSidebar } from '@/lib/use-sidebar';
 import { cn } from '@/lib/utils';
 import type { OpenedRecord } from './element-card';
-import { ElementSettings, tableQuery } from './element-settings';
+import { ElementSettings } from './element-settings';
 import { elementNames, newElement, newElementId, newText, widthClasses } from './elements';
 import { InterfaceFrame } from './interface-frame';
 import { OpenRecord } from './interface-viewer';

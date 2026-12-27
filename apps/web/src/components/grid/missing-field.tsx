@@ -16,9 +16,13 @@ export function MissingField({ view, text, field }: MissingFieldProps) {
     <div className="grid flex-1 place-items-center bg-muted/60 p-6">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
         <p className="text-muted-foreground">{text}</p>
-        <Button size="lg" disabled={add.isPending} onClick={() => add.mutate()}>
-          Add the field “{field.name}”
-        </Button>
+        {view.can.build ? (
+          <Button size="lg" disabled={add.isPending} onClick={() => add.mutate()}>
+            Add the field “{field.name}”
+          </Button>
+        ) : (
+          <p>Ask someone who can change this table to add one.</p>
+        )}
         {add.error && (
           <p role="alert" className="text-sm text-destructive">
             {add.error.message}

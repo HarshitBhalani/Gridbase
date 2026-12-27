@@ -1,17 +1,18 @@
 'use client';
 
+import { can } from '@gridbase/shared';
 import { useQuery } from '@tanstack/react-query';
 import { use } from 'react';
 import { BaseShell, TableTabs } from '@/components/base-shell';
 import { TableView } from '@/components/grid/table-view';
 import { QueryState } from '@/components/query-state';
-import { api } from '@/lib/api';
 import { useBases } from '@/lib/bases';
+import { tableQuery } from '@/lib/tables';
 
 export default function TablePage({ params, searchParams }: PageProps<'/app/tables/[tableId]'>) {
   const { tableId } = use(params);
   const { view, import: importNow } = use(searchParams);
-  const table = useQuery({ queryKey: ['table', tableId], queryFn: () => api.getTable(tableId) });
+  const table = useQuery(tableQuery(tableId));
   const { data: bases } = useBases().query;
   // Usually known before the table is loaded, so that the header can stay.
   const baseId =
@@ -26,7 +27,7 @@ export default function TablePage({ params, searchParams }: PageProps<'/app/tabl
             key={data.id}
             table={data}
             viewId={typeof view === 'string' ? view : undefined}
-            importNow={importNow !== undefined}
+            importNow={importNow !== undefined && can(data.role, 'edit')}
           />
         </>
       )}

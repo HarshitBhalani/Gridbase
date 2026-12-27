@@ -1,12 +1,16 @@
 import {
+  MAX_CONDITIONS,
   MAX_IDS_PER_REQUEST,
   MAX_RECORDS_PER_WRITE,
   type CellValue,
+  type Field,
   type RecordPage,
+  type Reference,
+  type TableDetail,
   type TableRecord,
 } from '@gridbase/shared';
 import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
-import { api, type RecordValues } from '@/lib/api';
+import { api, ApiError, type RecordValues } from '@/lib/api';
 
 export type RecordPages = InfiniteData<RecordPage, string | null>;
 
@@ -66,6 +70,8 @@ export class TableEditor {
   private redoSteps: Step[] = [];
   private queue = Promise.resolve();
   private pending = 0;
+  /** The changes of all steps that are not being saved yet, in their order. */
+  private readonly waiting: Change[][] = [];
   private error: string | null = null;
   private reloadWhenIdle = false;
   private changedWhileSwitching = false;
@@ -113,7 +119,7 @@ export class TableEditor {
     onCreated?: (count: number) => void,
   ): Promise<void> {
     if (changes.length + deleted.length + newRecords.length === 0) return Promise.resolve();
-    const step: Step = { changes, deleted, created: [], group };
+    const step: Step = { changes: this.withMovedLinks(changes), deleted, created: [], group };
     this.undoSteps = [...this.undoSteps, step].slice(-MAX_STEPS);
     this.redoSteps = [];
     const create = { records: newRecords, onCreated };
@@ -130,9 +136,9 @@ export class TableEditor {
     const step = this.undoSteps.pop();
     if (!step) return Promise.resolve();
     this.redoSteps.push(step);
-    const done = this.enqueue(step, 'before', NOTHING_NEW, () => {
+    const done = this.enqueue(step, 'before', NOTHING_NEW, (_, canRetry) => {
       this.redoSteps = this.redoSteps.filter((other) => other !== step);
-      this.undoSteps.push(step);
+      if (canRetry) this.undoSteps.push(step);
     });
     return isTogether(step, this.undoSteps.at(-1)) ? this.undo() : done;
   }
@@ -141,9 +147,9 @@ export class TableEditor {
     const step = this.redoSteps.pop();
     if (!step) return Promise.resolve();
     this.undoSteps.push(step);
-    const done = this.enqueue(step, 'after', NOTHING_NEW, () => {
+    const done = this.enqueue(step, 'after', NOTHING_NEW, (_, canRetry) => {
       this.undoSteps = this.undoSteps.filter((other) => other !== step);
-      this.redoSteps.push(step);
+      if (canRetry) this.redoSteps.push(step);
     });
     return isTogether(step, this.redoSteps.at(-1)) ? this.redo() : done;
   }
@@ -170,34 +176,41 @@ export class TableEditor {
     step: Step,
     side: 'before' | 'after',
     create: NewRecords,
-    onFailure: (saved: Step) => void,
+    /** `canRetry`: not if the server refused it, because it would do that again. */
+    onFailure: (saved: Step, canRetry: boolean) => void,
   ): Promise<void> {
     this.stopLoading();
     this.changedWhileSwitching = true;
     const notLoaded = new Set(step.changes.map(({ id }) => id));
     for (const { id } of this.records()) notLoaded.delete(id);
     // Undo can bring a record back into the search or filter.
-    if (notLoaded.size > 0) this.reloadWhenIdle = true;
+    if (notLoaded.size > 0 || this.changesOthers(step)) this.reloadWhenIdle = true;
     this.setCells(step.changes, side);
     this.removeRows(side === 'after' ? step.deleted : step.created);
     this.error = null;
     this.pending++;
+    this.waiting.push(step.changes);
     this.notify();
 
     const saved: Step = { changes: [], created: [], deleted: [] };
     this.queue = this.queue
-      .then(() => this.save(step, side, create, saved))
+      .then(() => {
+        this.waiting.shift();
+        return this.save(step, side, create, saved);
+      })
       .catch((error: unknown) => {
         this.error = error instanceof Error ? error.message : 'Something went wrong. Try again.';
         const kept = new Set(saved.changes);
         const lost = step.changes.filter((change) => !kept.has(change));
         this.setCells(lost, side === 'after' ? 'before' : 'after');
         this.reloadWhenIdle = true;
-        onFailure(saved);
+        const refused = error instanceof ApiError && [400, 404].includes(error.status);
+        onFailure(saved, !refused);
       })
       .then(() => {
         this.pending--;
         this.reloadIfIdle();
+        void this.client.invalidateQueries({ queryKey: ['activity', this.tableId] });
         this.notify();
       });
     return this.queue;
@@ -215,13 +228,14 @@ export class TableEditor {
     // Created records were not known yet if this was undone right away.
     this.removeRows(remove);
 
+    if (create !== NOTHING_NEW) step.changes.push(...(await this.findMovedLinks(step.changes)));
     const byRecord = [...Map.groupBy(step.changes, (change) => change.id)];
     for (const group of batches(byRecord)) {
       const records = group.map(([id, changes]) => ({
         id,
         values: Object.fromEntries(changes.map((change) => [change.fieldId, change[side]])),
       }));
-      await api.updateRecords(tableId, records);
+      this.showSaved(await api.updateRecords(tableId, records));
       saved.changes = saved.changes.concat(...group.map(([, changes]) => changes));
     }
 
@@ -283,6 +297,76 @@ export class TableEditor {
     );
   }
 
+  /** Saving a cell can change others of the same record: formulas, lookups, when it was changed. */
+  private showSaved(records: TableRecord[]) {
+    const saved = new Map(records.map((record) => [record.id, record]));
+    const newer = Map.groupBy(this.waiting.flat(), ({ id }) => id);
+    this.changePages((shown) =>
+      shown.map((record) => {
+        const now = saved.get(record.id);
+        if (!now) return record;
+        // What was changed since then has yet to be saved.
+        const kept = newer.get(record.id)?.map(({ fieldId }) => [fieldId, record.values[fieldId]]);
+        return kept ? { ...now, values: { ...now.values, ...Object.fromEntries(kept) } } : now;
+      }),
+    );
+  }
+
+  private linkFields(changes: Change[]) {
+    const changed = new Set(changes.map(({ fieldId }) => fieldId));
+    const fieldsOf = (tableId: string | undefined): Field[] =>
+      this.client.getQueryData<TableDetail>(['table', tableId])?.fields ?? [];
+    return fieldsOf(this.tableId)
+      .filter(({ id, type }) => type === 'LINK' && changed.has(id))
+      .map(({ id, options }) => ({
+        id,
+        tableId: options.tableId,
+        inverseId: options.inverseId,
+        inverse: fieldsOf(options.tableId).find((field) => field.id === options.inverseId),
+      }));
+  }
+
+  /** Whether links show up in other records too, or may have been taken from them. */
+  private changesOthers({ changes, deleted }: Step): boolean {
+    const others = this.linkFields(changes);
+    if (others.some(({ inverse, tableId }) => tableId === this.tableId || !inverse)) return true;
+    if (others.some(({ inverse }) => inverse?.options.single)) return true;
+    const fields = this.client.getQueryData<TableDetail>(['table', this.tableId])?.fields;
+    return deleted.length > 0 && Boolean(fields?.some((f) => f.options.tableId === this.tableId));
+  }
+
+  /**
+   * Where a record can only be linked once, linking it takes it from another record. That is part
+   * of the step, so that undo gives it back.
+   */
+  private withMovedLinks(changes: Change[]): Change[] {
+    const moved = this.linkFields(changes)
+      .filter(({ inverse }) => inverse?.options.single)
+      .flatMap(({ id }) => movedLinks(id, changes, this.records()));
+    return [...changes, ...moved];
+  }
+
+  /** The same for records that are not on screen, which only the server knows. */
+  private async findMovedLinks(changes: Change[]): Promise<Change[]> {
+    const moved: Change[] = [];
+    for (const { id: fieldId, tableId, inverseId, inverse } of this.linkFields(changes)) {
+      const added = [...newLinks(fieldId, changes)];
+      if (added.length === 0) continue;
+      const { fields } = inverse ? { fields: [inverse] } : await api.getTable(tableId!);
+      if (!fields.find(({ id }) => id === inverseId)?.options.single) continue;
+      for (const ids of chunks(added, MAX_CONDITIONS)) {
+        const conditions = ids.map((value) => ({ fieldId, operator: 'is' as const, value }));
+        const { records } = await api.queryRecords(
+          this.tableId,
+          { filter: { match: 'any', conditions } },
+          null,
+        );
+        moved.push(...movedLinks(fieldId, changes, records));
+      }
+    }
+    return moved;
+  }
+
   private removeRows(ids: string[]) {
     if (ids.length === 0) return;
     const gone = new Set(ids);
@@ -322,6 +406,31 @@ export class TableEditor {
   }
 }
 
+const linked = (value: CellValue | undefined) => (value ?? []) as Reference[];
+
+/** The records that these changes link to, and did not before. */
+function newLinks(fieldId: string, changes: Change[]): Set<string> {
+  const own = changes.filter((change) => change.fieldId === fieldId);
+  const old = new Set(own.flatMap(({ id, before }) => linked(before).map((to) => id + to.id)));
+  return new Set(
+    own.flatMap(({ id, after }) =>
+      linked(after).flatMap((to) => (old.has(id + to.id) ? [] : [to.id])),
+    ),
+  );
+}
+
+/** What the given records lose when the changes take their links. */
+function movedLinks(fieldId: string, changes: Change[], records: TableRecord[]): Change[] {
+  const taken = newLinks(fieldId, changes);
+  const known = new Set(changes.flatMap((item) => (item.fieldId === fieldId ? [item.id] : [])));
+  return records.flatMap(({ id, values }): Change[] => {
+    const before = linked(values[fieldId]);
+    const left = before.filter((record) => !taken.has(record.id));
+    if (known.has(id) || left.length === before.length) return [];
+    return [{ id, fieldId, before, after: left.length > 0 ? left : null }];
+  });
+}
+
 const isTogether = (step: Step, next: Step | undefined) =>
   step.group !== undefined && step.group === next?.group;
 
@@ -332,7 +441,7 @@ export function chunks<T>(items: T[], size: number): T[][] {
 }
 
 /** Groups records so that each request stays within the limits for its count and its size. */
-function batches<T>(items: T[]): T[][] {
+export function batches<T>(items: T[]): T[][] {
   const encoder = new TextEncoder();
   const result: T[][] = [];
   let bytes = Infinity;

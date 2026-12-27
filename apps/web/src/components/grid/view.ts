@@ -1,12 +1,16 @@
 import {
-  FILTER_OPERATORS,
+  canSort,
+  hasChoices,
+  isComputed,
   MAX_SORTS,
   needsValue,
-  parseCell,
+  operatorsOf,
+  valueTypeOf,
   type Field,
   type FieldType,
   type FilterCondition,
   type FilterOperator,
+  type RecordQuery,
   type RecordView,
   type RowHeight,
   type SavedView,
@@ -20,8 +24,10 @@ export type Sort = NonNullable<RecordView['sort']>[number];
 export interface DraftCondition {
   fieldId: string;
   operator: FilterOperator;
-  /** As typed. A choice ID for SELECT, "true" or "false" for CHECKBOX. */
-  text: string;
+  /** Undefined while there is none that fits. */
+  value?: FilterCondition['value'];
+  /** As it was typed, which can look different from the value. */
+  text?: string;
 }
 
 /** Conditions can still be incomplete. */
@@ -43,33 +49,48 @@ export const ROW_PIXELS: Record<RowHeight, number> = { short: 36, medium: 60, ta
 export function newCondition(field: Field): DraftCondition {
   return {
     fieldId: field.id,
-    operator: FILTER_OPERATORS[field.type][0],
-    text: field.type === 'CHECKBOX' ? 'true' : '',
+    operator: operatorsOf(field)[0]!,
+    value: valueTypeOf(field) === 'CHECKBOX' ? true : undefined,
   };
 }
 
-/** Undefined when the text does not fit the field, null when there is none. */
-export function conditionValue(field: Field, text: string): ReturnType<typeof parseCell> {
-  if (field.type !== 'SELECT') return parseCell(field, text);
-  return field.choices.some(({ id }) => id === text) ? text : null;
+/**
+ * Whether records can be compared with the value. Choices can be deleted, and a formula can give
+ * something else than it did.
+ */
+function isUsable(field: Field, value: DraftCondition['value']): boolean {
+  if (hasChoices(field.type)) return field.choices.some(({ id }) => id === value);
+  switch (valueTypeOf(field)) {
+    case 'NUMBER':
+      return typeof value === 'number';
+    case 'CHECKBOX':
+      return typeof value === 'boolean';
+    case 'DATE':
+      return typeof value === 'string' && DAY.test(value);
+    case 'DATETIME':
+      return typeof value === 'string' && !Number.isNaN(Date.parse(value)) && !DAY.test(value);
+    default:
+      return typeof value === 'string';
+  }
 }
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Leaves out what is incomplete, or refers to fields and choices that are gone. */
 export function toFilter({ match, conditions }: FilterDraft, fields: Field[]): Filter | undefined {
   const known = new Map(fields.map((field) => [field.id, field]));
-  const complete = conditions.flatMap(({ fieldId, operator, text }): FilterCondition[] => {
+  const complete = conditions.flatMap(({ fieldId, operator, value }): FilterCondition[] => {
     const field = known.get(fieldId);
-    const operators: readonly FilterOperator[] = field ? FILTER_OPERATORS[field.type] : [];
-    if (!field || !operators.includes(operator)) return [];
+    if (!field || !operatorsOf(field).includes(operator)) return [];
     if (!needsValue(operator)) return [{ fieldId, operator }];
-    const value = conditionValue(field, text);
-    return value === undefined || value === null ? [] : [{ fieldId, operator, value }];
+    return isUsable(field, value) ? [{ fieldId, operator, value }] : [];
   });
   return complete.length > 0 ? { match, conditions: complete } : undefined;
 }
 
 export function toView(draft: ViewDraft, fields: Field[]): RecordView {
-  const sort = draft.sort.filter(({ fieldId }) => fields.some(({ id }) => id === fieldId));
+  const sort = draft.sort.filter(({ fieldId }) =>
+    fields.some((field) => field.id === fieldId && canSort(field)),
+  );
   return {
     search: draft.search.trim() || undefined,
     filter: toFilter(draft, fields),
@@ -82,7 +103,7 @@ export const toFilterDraft = (filter: Filter | undefined): FilterDraft => ({
   conditions: (filter?.conditions ?? []).map(({ fieldId, operator, value }) => ({
     fieldId,
     operator,
-    text: String(value ?? ''),
+    value,
   })),
 });
 
@@ -90,10 +111,15 @@ export const toFilterDraft = (filter: Filter | undefined): FilterDraft => ({
 export const sameFilter = (a: Filter | undefined, b: Filter | undefined) =>
   JSON.stringify(toFilterDraft(a)) === JSON.stringify(toFilterDraft(b));
 
+/** Whether records can be placed in a calendar by this field. */
+export const hasDates = (field: Field) => ['DATE', 'DATETIME'].includes(valueTypeOf(field));
+const isFilled = ({ type }: Field) => !isComputed(type);
+
 /** Leaves out defaults, and fields that are gone. */
 export function toLayout({ layout }: ViewDraft, fields: Field[]): ViewLayout {
   const known = (id: string | undefined, type?: FieldType) =>
     fields.find((field) => field.id === id && field.type === (type ?? field.type))?.id;
+  const dates = fields.filter(hasDates);
   const first = (type: FieldType) => fields.find((field) => field.type === type)?.id;
   const type = layout.type === 'grid' ? undefined : layout.type;
   const hidden = fields.flatMap(({ id }) => (layout.hidden?.includes(id) ? [id] : []));
@@ -101,16 +127,20 @@ export function toLayout({ layout }: ViewDraft, fields: Field[]): ViewLayout {
     type,
     hidden: hidden.length > 0 ? hidden : undefined,
     rowHeight: layout.rowHeight === 'short' ? undefined : layout.rowHeight,
-    groupBy: known(layout.groupBy),
+    groupBy: fields.find((field) => field.id === layout.groupBy && canSort(field))?.id,
     colorBy: known(layout.colorBy),
     stackBy: type === 'kanban' ? (known(layout.stackBy, 'SELECT') ?? first('SELECT')) : undefined,
-    dateBy: type === 'calendar' ? (known(layout.dateBy, 'DATE') ?? first('DATE')) : undefined,
+    dateBy:
+      type === 'calendar'
+        ? (dates.find(({ id }) => id === layout.dateBy) ?? dates.find(isFilled) ?? dates[0])?.id
+        : undefined,
   };
 }
 
 /** What to ask the server for: groups are records that are sorted by a field first. */
-export function toQuery(draft: ViewDraft, fields: Field[]): RecordView {
-  const view = toView(draft, fields);
+export function toQuery(draft: ViewDraft, fields: Field[]): RecordQuery {
+  const view: RecordQuery = toView(draft, fields);
+  if (view.search) view.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const { type, groupBy } = toLayout(draft, fields);
   if (type || !groupBy) return view;
   const sort = view.sort ?? [];

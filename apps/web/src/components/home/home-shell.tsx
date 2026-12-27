@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { BookOpen, House, Menu, Plus, Search, Star, type LucideIcon } from 'lucide-react';
+import { BookOpen, House, Menu, Plus, Search, Star, Trash2, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -93,6 +93,7 @@ function Sidebar() {
       <nav aria-label="Pages" className="flex flex-col gap-0.5">
         {page('/app', 'Home', House)}
         {page('/app/starred', 'Starred', Star)}
+        {page('/app/trash', 'Trash', Trash2)}
       </nav>
       <nav aria-label="Workspaces" className="flex flex-col gap-0.5">
         <div className="flex h-8 items-center justify-between pr-1 pl-2.5">

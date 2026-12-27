@@ -29,7 +29,7 @@ function Connect({ workspaceId }: Pick<WithAiProps, 'workspaceId'>) {
     <div className="flex flex-col gap-4 rounded-lg border p-4 text-sm">
       <p>
         This is done by Claude, the AI of Anthropic. Connect it once with a key of your own.
-        Everyone in the workspace can use it then.
+        Everyone who can change records in the workspace can use it then.
       </p>
       <AiForm workspaceId={workspaceId} connection={null} />
     </div>

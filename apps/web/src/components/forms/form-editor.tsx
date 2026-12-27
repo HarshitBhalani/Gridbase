@@ -1,19 +1,20 @@
 'use client';
 
-import type {
-  Field,
-  FormContent,
-  FormDetail,
-  FormQuestion,
-  OpenForm,
-  TableSummary,
+import {
+  isComputed,
+  type Field,
+  type FormContent,
+  type FormDetail,
+  type FormQuestion,
+  type OpenForm,
+  type TableSummary,
 } from '@gridbase/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ExternalLink, Menu, Plus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { FieldIcon } from '@/components/grid/field-icon';
-import { tableQuery } from '@/components/interfaces/element-settings';
+import { tableQuery } from '@/lib/tables';
 import { ItemMenu } from '@/components/item-menu';
 import { QueryState } from '@/components/query-state';
 import { ShareDialog } from '@/components/share-dialog';
@@ -196,6 +197,9 @@ export function FormEditor({ baseId, tables, forms, form }: FormEditorProps) {
   );
 }
 
+/** Files need a login, and strangers must not see the names of people and records. */
+const canAsk = ({ type }: Field) => !isComputed(type) && !['FILES', 'USER', 'LINK'].includes(type);
+
 /** The server does the same for people who open the form. */
 function toOpenForm(name: string, content: FormContent, fields: Field[]): OpenForm {
   const { description, thanks, questions } = content;
@@ -205,9 +209,9 @@ function toOpenForm(name: string, content: FormContent, fields: Field[]): OpenFo
     thanks,
     questions: questions.flatMap(({ fieldId, label, help, required }) => {
       const field = fields.find(({ id }) => id === fieldId);
-      if (!field) return [];
-      const { id, type, choices } = field;
-      return [{ id, type, choices, help, required, label: label.trim() || field.name }];
+      if (!field || !canAsk(field)) return [];
+      const { id, type, choices, options } = field;
+      return [{ id, type, choices, options, help, required, label: label.trim() || field.name }];
     }),
   };
 }
@@ -245,12 +249,12 @@ interface QuestionsProps {
 function Questions({ fields, questions, onChange }: QuestionsProps) {
   const known = questions.flatMap((question) => {
     const field = fields.find(({ id }) => id === question.fieldId);
-    return field ? [{ question, field }] : [];
+    return field && canAsk(field) ? [{ question, field }] : [];
   });
   // From here on, without those whose field is gone.
   const list = known.map(({ question }) => question);
   const left = fields.filter(
-    ({ id, type }) => type !== 'FILES' && !list.some(({ fieldId }) => fieldId === id),
+    (field) => canAsk(field) && !list.some(({ fieldId }) => fieldId === field.id),
   );
 
   function move(index: number, by: number) {
@@ -284,7 +288,7 @@ function Questions({ fields, questions, onChange }: QuestionsProps) {
               />
               <div className="flex items-center gap-0.5 pl-1.5">
                 <span className="mr-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                  <FieldIcon type={field.type} />
+                  <FieldIcon field={field} />
                   <span className="truncate">{field.name}</span>
                 </span>
                 <label className="mr-2 flex cursor-pointer items-center gap-2 text-sm">
@@ -339,7 +343,7 @@ function Questions({ fields, questions, onChange }: QuestionsProps) {
                   onChange([...list, { fieldId: field.id, label: '', help: '', required: false }])
                 }
               >
-                <FieldIcon type={field.type} />
+                <FieldIcon field={field} />
                 {field.name}
               </DropdownMenuItem>
             ))}

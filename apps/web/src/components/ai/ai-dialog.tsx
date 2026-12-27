@@ -31,8 +31,8 @@ export function AiDialog({ workspaceId }: { workspaceId: string }) {
           <DialogTitle>AI</DialogTitle>
           <DialogDescription>
             Claude, the AI of Anthropic, can make the tables of a new base from a description, and
-            fill in a field for many records. Everyone in this workspace can use it. What they write
-            for it and the fields they choose are sent to Anthropic.
+            fill in a field for many records. Everyone who can change records here can use it. What
+            they write for it and the fields they choose are sent to Anthropic.
           </DialogDescription>
         </DialogHeader>
         <QueryState query={query}>

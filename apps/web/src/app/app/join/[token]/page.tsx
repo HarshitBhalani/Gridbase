@@ -7,6 +7,7 @@ import { use } from 'react';
 import { Logo } from '@/components/logo';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { roles } from '@/lib/roles';
 
 /** Where the link of an invitation leads. */
 export default function JoinPage({ params }: PageProps<'/app/join/[token]'>) {
@@ -36,11 +37,17 @@ export default function JoinPage({ params }: PageProps<'/app/join/[token]'>) {
             <h1 className="text-xl font-semibold tracking-tight wrap-anywhere">
               {invite.data.joined ? invite.data.workspace : `Join “${invite.data.workspace}”`}
             </h1>
-            <p className="text-muted-foreground">
+            <p>
               {invite.data.joined
-                ? 'You are already part of this workspace.'
-                : 'You will be able to see and change everything in this workspace. Its members see your name and email address.'}
+                ? 'You are already part of this workspace. Your role is'
+                : 'Your role will be'}{' '}
+              “{roles[invite.data.role].name}”: you can {roles[invite.data.role].can}.
             </p>
+            {!invite.data.joined && (
+              <p className="text-muted-foreground">
+                Everyone in the workspace will see your name and email address.
+              </p>
+            )}
             <Button
               size="lg"
               className="w-full"

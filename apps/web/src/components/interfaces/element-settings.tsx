@@ -25,12 +25,14 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { api } from '@/lib/api';
+import { tableQuery } from '@/lib/tables';
 import {
   calculationNames,
   calculationsFor,
   elementNames,
   intervalNames,
+  isDate,
+  isNumber,
   newElement,
   shapeNames,
   widthNames,
@@ -186,11 +188,6 @@ function SourceSettings({ element, tables, onChange }: SourceSettingsProps) {
   );
 }
 
-export const tableQuery = (id: string) => ({
-  queryKey: ['table', id],
-  queryFn: () => api.getTable(id),
-});
-
 interface FieldsProps<T extends Source> {
   element: T;
   fields: Field[];
@@ -219,13 +216,13 @@ function ChartSettings({
         {(id) => (
           <FieldChoice
             id={id}
-            fields={fields.filter(({ type }) => canSort(type))}
+            fields={fields.filter(canSort)}
             value={element.groupBy}
             onChange={(groupBy) => onChange({ ...element, groupBy })}
           />
         )}
       </Row>
-      {by?.type === 'DATE' && (
+      {by && isDate(by) && (
         <>
           <Choices
             label="Group dates by"
@@ -248,7 +245,7 @@ function CalculationSettings({
   fields,
   onChange,
 }: FieldsProps<Extract<Source, { type: 'number' | 'chart' }>>) {
-  const numbers = fields.filter(({ type }) => type === 'NUMBER');
+  const numbers = fields.filter(isNumber);
   const { calculation, fieldId } = element;
   return (
     <>
@@ -315,7 +312,7 @@ function ShownFields({
                   onChange({ ...element, fields: next });
                 }}
               />
-              <FieldIcon type={field.type} />
+              <FieldIcon field={field} />
               <span className="truncate">{field.name}</span>
             </label>
           ))}
@@ -329,9 +326,9 @@ function ShownFields({
           onChange={(event) => onChange({ ...element, editable: event.target.checked })}
         />
         <span>
-          Members can edit records
+          Records can be edited here
           <span className="block text-xs text-muted-foreground">
-            People with the public link can only read.
+            By everyone whose role allows it. People with the public link can only read.
           </span>
         </span>
       </label>
@@ -363,6 +360,7 @@ function Records({ element, fields, onChange }: FieldsProps<Source>) {
         </PopoverTrigger>
         <PopoverContent aria-label="Filter" align="end">
           <FilterEditor
+            tableId={element.tableId}
             fields={fields}
             filter={draft}
             onChange={(next) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import type { TableWithViews, ViewLayout } from '@gridbase/shared';
+import { can, type TableWithViews, type ViewLayout } from '@gridbase/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Menu, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -89,6 +89,11 @@ export function TableView({ table, viewId, importNow }: TableViewProps) {
     notice,
     setNotice,
     fieldActions,
+    can: {
+      edit: can(table.role, 'edit'),
+      build: can(table.role, 'build'),
+      comment: can(table.role, 'comment'),
+    },
     openedId,
     setOpenedId,
     searchRef,
@@ -103,6 +108,7 @@ export function TableView({ table, viewId, importNow }: TableViewProps) {
     if (!(event.ctrlKey || event.metaKey) || (key !== 'z' && key !== 'y')) return;
     // Fields and dialogs have a history of their own.
     if ((event.target as Element).closest('input, textarea, select, [role=dialog]')) return;
+    if (!view.can.edit) return;
     event.preventDefault();
     runHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo');
   });
@@ -132,29 +138,34 @@ export function TableView({ table, viewId, importNow }: TableViewProps) {
               <ViewIcon type={layout.type} />
               <span className="max-w-48 truncate">{saved?.name ?? 'All records'}</span>
             </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Undo"
-              title="Undo (Ctrl+Z)"
-              disabled={!status.canUndo}
-              onClick={() => runHistory('undo')}
-            >
-              <Undo2 />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Redo"
-              title="Redo (Ctrl+Shift+Z)"
-              disabled={!status.canRedo}
-              onClick={() => runHistory('redo')}
-            >
-              <Redo2 />
-            </Button>
+            {view.can.edit && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Undo"
+                  title="Undo (Ctrl+Z)"
+                  disabled={!status.canUndo}
+                  onClick={() => runHistory('undo')}
+                >
+                  <Undo2 />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Redo"
+                  title="Redo (Ctrl+Shift+Z)"
+                  disabled={!status.canRedo}
+                  onClick={() => runHistory('redo')}
+                >
+                  <Redo2 />
+                </Button>
+              </>
+            )}
             <ViewChanges views={views} />
             <div className="flex flex-wrap items-center gap-1 lg:ml-auto">
               <ViewControls
+                tableId={table.id}
                 fields={table.fields}
                 draft={draft}
                 onChange={setDraft}
@@ -162,6 +173,7 @@ export function TableView({ table, viewId, importNow }: TableViewProps) {
               />
               <CsvMenu
                 table={table}
+                can={view.can}
                 view={asked}
                 editor={editor}
                 reloadTable={fieldActions.reload}

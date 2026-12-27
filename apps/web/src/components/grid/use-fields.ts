@@ -1,4 +1,4 @@
-import type { Field, TableWithViews } from '@gridbase/shared';
+import { hasChoices, isComputed, type Field, type TableWithViews } from '@gridbase/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { FieldFormValue } from './field-dialog';
@@ -14,6 +14,8 @@ export function useFields(
   const queryKey = ['table', table.id];
 
   const reload = () => queryClient.invalidateQueries({ queryKey });
+  /** Other tables can have fields that read this one, or are the other side of a link. */
+  const reloadAll = () => queryClient.invalidateQueries({ queryKey: ['table'] });
 
   async function change(fields: Field[], save: () => Promise<unknown>) {
     await queryClient.cancelQueries({ queryKey });
@@ -27,30 +29,38 @@ export function useFields(
   }
 
   return {
+    table,
     reload,
     create: async ({ choices, ...field }: FieldFormValue) => {
-      await api.createField(table.id, {
+      const { type } = await api.createField(table.id, {
         ...field,
         choices: choices.map(({ name }) => ({ name })),
       });
-      await reload();
+      // The records on screen do not have the new values yet.
+      if (isComputed(type)) editor.reload();
+      await reloadAll();
     },
-    update: async (field: Field, { name, choices }: FieldFormValue) => {
+    update: async (field: Field, { name, choices, options }: FieldFormValue) => {
+      const withChoices = hasChoices(field.type);
       await api.updateField(field.id, {
         name,
-        choices: field.type === 'SELECT' ? choices : undefined,
+        choices: withChoices ? choices : undefined,
+        options,
       });
       if (field.choices.some(({ id }) => !choices.some((choice) => choice.id === id))) {
         // Cells that used the removed choice are empty now.
         editor.clearHistory();
-        editor.reload();
       }
-      await reload();
+      // Other fields can be worked out from the names of choices, and from what the options say.
+      if (withChoices || options) editor.reload();
+      await reloadAll();
     },
     remove: async (field: Field) => {
       await api.remove('fields', field.id);
       editor.clearHistory();
-      await reload();
+      // What was worked out from it is empty now.
+      editor.reload();
+      await reloadAll();
     },
     resize: (field: Field, width: number) =>
       change(

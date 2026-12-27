@@ -14,15 +14,18 @@ function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
 function PopoverContent({
   align = 'start',
   sideOffset = 4,
+  anchor,
   className,
   ...props
-}: PopoverPrimitive.Popup.Props & Pick<PopoverPrimitive.Positioner.Props, 'align' | 'sideOffset'>) {
+}: PopoverPrimitive.Popup.Props &
+  Pick<PopoverPrimitive.Positioner.Props, 'align' | 'sideOffset' | 'anchor'>) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
         className="isolate z-50 outline-none"
         align={align}
         sideOffset={sideOffset}
+        anchor={anchor}
         collisionPadding={8}
       >
         <PopoverPrimitive.Popup

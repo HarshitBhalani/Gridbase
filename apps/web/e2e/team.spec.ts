@@ -10,6 +10,7 @@ test('people can be invited to a workspace and leave it', async ({ page, browser
   await page.getByRole('button', { name: 'Team' }).click();
   const members = page.getByRole('list', { name: 'Members' }).getByRole('listitem');
   await expect(members).toHaveCount(1);
+  await page.getByLabel('Join as').selectOption('Creator');
   await page.getByRole('button', { name: 'Create an invite link' }).click();
   const link = await page.getByLabel('Invite link').inputValue();
 
@@ -28,6 +29,7 @@ test('people can be invited to a workspace and leave it', async ({ page, browser
   await guest.getByLabel('Password').fill(PASSWORD);
   await guest.getByRole('button', { name: 'Log in' }).click();
   await expect(guest.getByRole('heading', { name: 'Join “Agency”' })).toBeVisible();
+  await expect(guest.getByText('Your role will be “Creator”')).toBeVisible();
   await guest.getByRole('button', { name: 'Join workspace' }).click();
   await expect(guest.getByRole('heading', { name: 'Agency' })).toBeVisible();
   await expect(guest.getByRole('link', { name: 'CRM' })).toBeVisible();

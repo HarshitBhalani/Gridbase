@@ -1,4 +1,4 @@
-import type { BaseUseInput, HomeBase } from '@gridbase/shared';
+import { can, type BaseUseInput, type HomeBase } from '@gridbase/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 
@@ -26,10 +26,12 @@ export function useBases() {
 export const useWorkspaces = () =>
   useQuery({ queryKey: ['workspaces'], queryFn: api.listWorkspaces });
 
-/** For people who have not chosen one. Their first one is made when it is needed. */
+/** For people who have not chosen one. Their first own one is made when it is needed. */
 export async function firstWorkspace() {
-  const [workspace] = await api.listWorkspaces();
-  return workspace ?? api.createWorkspace('My workspace');
+  const workspaces = await api.listWorkspaces();
+  return (
+    workspaces.find(({ role }) => can(role, 'build')) ?? (await api.createWorkspace('My workspace'))
+  );
 }
 
 /** The page to open for a base: its first table, if it has one. */

@@ -33,7 +33,7 @@ export function KanbanView({ view }: { view: OpenView }) {
 }
 
 function Board({ view, field }: { view: OpenView; field: Field }) {
-  const { table, records, layout, editor } = view;
+  const { table, records, layout, editor, can } = view;
   useAllRecords(view);
   const [dragged, setDragged] = useState<TableRecord>();
   /** The column that the dragged record is over. Null for records without a choice. */
@@ -114,6 +114,7 @@ function Board({ view, field }: { view: OpenView; field: Field }) {
                   record={record}
                   fields={shown}
                   colorField={colorField}
+                  canDrag={can.edit}
                   dragged={record.id === dragged?.id}
                   onOpen={() => view.setOpenedId(record.id)}
                   onDragStart={() => setDragged(record)}
@@ -121,15 +122,17 @@ function Board({ view, field }: { view: OpenView; field: Field }) {
                 />
               )}
             />
-            <Button
-              variant="ghost"
-              className="m-2 justify-start text-muted-foreground"
-              aria-label={`Add a record to ${name}`}
-              onClick={() => void addAndOpen(view, id === null ? {} : { [field.id]: id })}
-            >
-              <Plus />
-              Add record
-            </Button>
+            {can.edit && (
+              <Button
+                variant="ghost"
+                className="m-2 justify-start text-muted-foreground"
+                aria-label={`Add a record to ${name}`}
+                onClick={() => void addAndOpen(view, id === null ? {} : { [field.id]: id })}
+              >
+                <Plus />
+                Add record
+              </Button>
+            )}
           </section>
         ))}
       </div>

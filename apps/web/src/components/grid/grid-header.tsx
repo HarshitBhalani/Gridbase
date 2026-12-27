@@ -1,5 +1,12 @@
-import { canSort, MAX_FIELD_WIDTH, MIN_FIELD_WIDTH, type Field } from '@gridbase/shared';
-import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
+import {
+  can,
+  canSort,
+  MAX_FIELD_WIDTH,
+  MIN_FIELD_WIDTH,
+  type Field,
+  type FieldType,
+} from '@gridbase/shared';
+import { ArrowDown, ArrowUp, Plus, TriangleAlert } from 'lucide-react';
 import { useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ItemMenu } from '@/components/item-menu';
 import { Button } from '@/components/ui/button';
@@ -26,6 +33,16 @@ interface GridHeaderProps {
   onResizePreview: (preview: { id: string; width: number } | undefined) => void;
 }
 
+const AI_FILLS: FieldType[] = [
+  'TEXT',
+  'NUMBER',
+  'DATE',
+  'DATETIME',
+  'CHECKBOX',
+  'SELECT',
+  'MULTISELECT',
+];
+
 const ariaSort = { asc: 'ascending', desc: 'descending', none: undefined } as const;
 
 const limitWidth = (width: number) =>
@@ -42,6 +59,8 @@ export function GridHeader({
   onSelectAll,
   onResizePreview,
 }: GridHeaderProps) {
+  const { role } = actions.table;
+  const canBuild = can(role, 'build');
   const directions = new Map(sort.map(({ fieldId, direction }) => [fieldId, direction]));
   const [adding, setAdding] = useState(false);
   const [dragged, setDragged] = useState<string>();
@@ -114,10 +133,10 @@ export function GridHeader({
               )}
             />
           )}
-          <FieldIcon type={field.type} />
+          <FieldIcon field={field} />
           <span
-            draggable
-            className="ml-2 min-w-0 flex-1 cursor-grab truncate py-2"
+            draggable={canBuild}
+            className={cn('ml-2 min-w-0 flex-1 truncate py-2', canBuild && 'cursor-grab')}
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'move';
               // Firefox only starts a drag that carries data.
@@ -128,6 +147,7 @@ export function GridHeader({
           >
             {field.name}
           </span>
+          {field.result?.problem && <Problem text={field.result.problem} />}
           {directions.has(field.id) &&
             (directions.get(field.id) === 'asc' ? (
               <ArrowUp className="size-3.5 shrink-0 text-muted-foreground" />
@@ -137,20 +157,26 @@ export function GridHeader({
           <ItemMenu
             kind="field"
             name={field.name}
-            deleteWarning="Its value is deleted from every record."
+            canChange={canBuild}
+            deleteWarning={`Its values disappear from every record${
+              field.type === 'LINK'
+                ? ', together with the field on the other side of the links'
+                : ''
+            }.`}
             editDialog={(open, onOpenChange) => (
               <FieldDialog
                 open={open}
                 onOpenChange={onOpenChange}
+                table={actions.table}
                 field={field}
                 onSubmit={(value) => actions.update(field, value)}
               />
             )}
             actions={[
-              ...(field.type === 'FILES'
-                ? []
-                : [{ label: 'Fill in with AI', onSelect: () => onFill(field) }]),
-              ...(canSort(field.type)
+              ...(can(role, 'edit') && AI_FILLS.includes(field.type)
+                ? [{ label: 'Fill in with AI', onSelect: () => onFill(field) }]
+                : []),
+              ...(canSort(field)
                 ? [
                     {
                       label: 'Sort ascending',
@@ -164,43 +190,65 @@ export function GridHeader({
                   ]
                 : []),
               { label: 'Hide field', disabled: index === 0, onSelect: () => onHide(field) },
-              {
-                label: 'Move left',
-                disabled: index === 0,
-                onSelect: () => void actions.move(field, index - 1),
-              },
-              {
-                label: 'Move right',
-                disabled: index === fields.length - 1,
-                onSelect: () => void actions.move(field, index + 1),
-              },
+              ...(canBuild
+                ? [
+                    {
+                      label: 'Move left',
+                      disabled: index === 0,
+                      onSelect: () => void actions.move(field, index - 1),
+                    },
+                    {
+                      label: 'Move right',
+                      disabled: index === fields.length - 1,
+                      onSelect: () => void actions.move(field, index + 1),
+                    },
+                  ]
+                : []),
             ]}
             onDelete={() => actions.remove(field)}
           />
-          <ResizeHandle
-            field={field}
-            onPreview={(width) => onResizePreview(width ? { id: field.id, width } : undefined)}
-            onResize={(width) => void actions.resize(field, width)}
-          />
+          {canBuild && (
+            <ResizeHandle
+              field={field}
+              onPreview={(width) => onResizePreview(width ? { id: field.id, width } : undefined)}
+              onResize={(width) => void actions.resize(field, width)}
+            />
+          )}
         </div>
       ))}
-      <div
-        role="columnheader"
-        aria-label="Add a field"
-        className="grid shrink-0 place-items-center"
-        style={{ width: ADD_FIELD_WIDTH }}
-      >
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="New field"
-          onClick={() => setAdding(true)}
+      {canBuild && (
+        <div
+          role="columnheader"
+          aria-label="Add a field"
+          className="grid shrink-0 place-items-center"
+          style={{ width: ADD_FIELD_WIDTH }}
         >
-          <Plus />
-        </Button>
-      </div>
-      <FieldDialog open={adding} onOpenChange={setAdding} onSubmit={actions.create} />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="New field"
+            onClick={() => setAdding(true)}
+          >
+            <Plus />
+          </Button>
+        </div>
+      )}
+      <FieldDialog
+        open={adding}
+        onOpenChange={setAdding}
+        table={actions.table}
+        onSubmit={actions.create}
+      />
     </div>
+  );
+}
+
+/** Why the cells of a field are empty. */
+function Problem({ text }: { text: string }) {
+  return (
+    <span role="img" aria-label={text} title={text} className="shrink-0">
+      <TriangleAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
+    </span>
   );
 }
 

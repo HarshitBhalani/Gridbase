@@ -7,6 +7,7 @@ import {
   type AutomationSettings,
   type TableDetail,
   type UpdateAutomationInput,
+  isComputed,
 } from '@gridbase/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Send } from 'lucide-react';
@@ -46,11 +47,12 @@ const sameSettings = (a: AutomationSettings, b: AutomationSettings) =>
 interface AutomationFormProps {
   automation: AutomationDetail;
   table: TableDetail;
+  canChange: boolean;
   onUpdate: (changes: UpdateAutomationInput) => Promise<unknown>;
 }
 
 /** Nothing here takes effect before it is saved, because records leave Gridbase then. */
-export function AutomationForm({ automation, table, onUpdate }: AutomationFormProps) {
+export function AutomationForm({ automation, table, canChange, onUpdate }: AutomationFormProps) {
   const { enabled, settings, secret, stopped } = automation;
   const { fields } = table;
   // Without changes, this shows what the server has.
@@ -108,12 +110,12 @@ export function AutomationForm({ automation, table, onUpdate }: AutomationFormPr
           }}
         />
       </label>
-      {stopped && (
+      {canChange && stopped && (
         <Problem>
           It was turned off because it failed too often. Check the address, then turn it on again.
         </Problem>
       )}
-      {isBroken && (
+      {canChange && isBroken && (
         <Problem>
           A field or choice that was used here has been deleted. Check the settings, then save them.
         </Problem>
@@ -139,7 +141,7 @@ export function AutomationForm({ automation, table, onUpdate }: AutomationFormPr
         {event === 'changed' && (
           <FieldChecks
             legend="Only when one of these fields changes. Without a choice, any field counts."
-            fields={fields}
+            fields={fields.filter(({ type }) => !isComputed(type))}
             value={fieldIds}
             onChange={(chosen) => change({ fieldIds: chosen })}
           />
@@ -149,6 +151,7 @@ export function AutomationForm({ automation, table, onUpdate }: AutomationFormPr
       <Step title="Only if">
         <div className="flex flex-col gap-2 overflow-x-auto p-0.5">
           <FilterEditor
+            tableId={table.id}
             fields={fields}
             filter={filter}
             onChange={(conditions) => change({ filter: conditions })}
@@ -179,54 +182,58 @@ export function AutomationForm({ automation, table, onUpdate }: AutomationFormPr
           </p>
           <Code label="Example of a request">{examplePayload(event, table)}</Code>
         </Details>
-        <Details summary="Make sure a request is real">
-          <p className="text-muted-foreground">
-            Every request is signed with this secret, as described on{' '}
-            <a
-              href="https://www.standardwebhooks.com"
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-4"
-            >
-              standardwebhooks.com
-            </a>
-            . Keep it on your server.
-          </p>
-          <div className="flex items-center gap-2">
-            <Input
-              readOnly
-              aria-label="Signing secret"
-              value={secret}
-              onFocus={({ target }) => target.select()}
-            />
-            <CopyButton text={secret} label="Copy the signing secret" />
-          </div>
-          <Code label="Example of a check">{VERIFY}</Code>
-        </Details>
+        {secret && (
+          <Details summary="Make sure a request is real">
+            <p className="text-muted-foreground">
+              Every request is signed with this secret, as described on{' '}
+              <a
+                href="https://www.standardwebhooks.com"
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-4"
+              >
+                standardwebhooks.com
+              </a>
+              . Keep it on your server.
+            </p>
+            <div className="flex items-center gap-2">
+              <Input
+                readOnly
+                aria-label="Signing secret"
+                value={secret}
+                onFocus={({ target }) => target.select()}
+              />
+              <CopyButton text={secret} label="Copy the signing secret" />
+            </div>
+            <Code label="Example of a check">{VERIFY}</Code>
+          </Details>
+        )}
       </Step>
 
       {error && <Problem>{error.message}</Problem>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={!(isNew || isIncomplete) || isBusy}>
-          {save.isPending ? 'Saving…' : 'Save'}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isBusy}
-          onClick={() => {
-            save.reset();
-            test.mutate(async () => {
-              if (isNew || isIncomplete) await store();
-              return api.testAutomation(automation.id);
-            });
-          }}
-        >
-          <Send />
-          {isNew ? 'Save and send a test' : 'Send a test'}
-        </Button>
-        {draft && isNew && <p className="text-sm text-muted-foreground">Not saved yet</p>}
-      </div>
+      {canChange && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" disabled={!(isNew || isIncomplete) || isBusy}>
+            {save.isPending ? 'Saving…' : 'Save'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isBusy}
+            onClick={() => {
+              save.reset();
+              test.mutate(async () => {
+                if (isNew || isIncomplete) await store();
+                return api.testAutomation(automation.id);
+              });
+            }}
+          >
+            <Send />
+            {isNew ? 'Save and send a test' : 'Send a test'}
+          </Button>
+          {draft && isNew && <p className="text-sm text-muted-foreground">Not saved yet</p>}
+        </div>
+      )}
     </form>
   );
 }

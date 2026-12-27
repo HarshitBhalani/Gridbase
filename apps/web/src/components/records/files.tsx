@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 
-export const filesOf = (value: CellValue) => (Array.isArray(value) ? value : []);
+export const filesOf = (value: CellValue) => (value ?? []) as Attachment[];
 
 const isImage = ({ type }: Attachment) => IMAGE_TYPES.includes(type);
 const addressOf = ({ id, url }: Attachment) => url ?? `/api/files/${encodeURIComponent(id)}`;

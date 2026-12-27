@@ -1,4 +1,11 @@
-import type { Field, TableRecord } from '@gridbase/shared';
+import {
+  isComputed,
+  parseCell,
+  timeText,
+  valueTypeOf,
+  type Field,
+  type TableRecord,
+} from '@gridbase/shared';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -42,14 +49,22 @@ export function CalendarView({ view, ...props }: CalendarViewProps) {
 }
 
 function Month({ view, field, month, days, onMonth }: CalendarViewProps & { field: Field }) {
-  const { table, records, layout, editor } = view;
+  const { table, records, layout, editor, can } = view;
   useAllRecords(view);
   const [dragged, setDragged] = useState<TableRecord>();
   const [over, setOver] = useState<string>();
+  const hasTime = valueTypeOf(field) === 'DATETIME';
+  const canChange = can.edit && !isComputed(field.type);
   const byDay = useMemo(
-    () => Map.groupBy(records, ({ values }) => values[field.id]),
-    [field, records],
+    () =>
+      Map.groupBy(records, ({ values }) => {
+        const value = values[field.id];
+        // A moment belongs to the day that it is on where the user is.
+        return hasTime && typeof value === 'string' ? timeText(value).slice(0, 10) : value;
+      }),
+    [field, hasTime, records],
   );
+  const placed = days.flatMap((day) => byDay.get(day) ?? []);
   const colorField = table.fields.find(({ id }) => id === layout.colorBy);
   const now = today();
 
@@ -57,11 +72,18 @@ function Month({ view, field, month, days, onMonth }: CalendarViewProps & { fiel
     setDragged(undefined);
     setOver(undefined);
   }
+  /** With a time, the day begins at midnight. */
+  const dayValue = (day: string) => (hasTime ? parseCell(field, day) : day);
   function drop(day: string) {
     if (dragged) {
       const before = dragged.values[field.id] ?? null;
-      const change = { id: dragged.id, fieldId: field.id, before, after: day };
-      if (before !== day) void editor.apply({ changes: [change] });
+      const [oldDay, time] =
+        hasTime && typeof before === 'string' ? timeText(before, true).split(' ') : [before];
+      // The time of day stays the same.
+      const after = time ? parseCell(field, `${day} ${time}`) : dayValue(day);
+      if (oldDay !== day && after !== undefined) {
+        void editor.apply({ changes: [{ id: dragged.id, fieldId: field.id, before, after }] });
+      }
     }
     endDrag();
   }
@@ -71,6 +93,7 @@ function Month({ view, field, month, days, onMonth }: CalendarViewProps & { fiel
       record={record}
       fields={table.fields}
       colorField={colorField}
+      canDrag={canChange}
       dragged={record.id === dragged?.id}
       onOpen={() => view.setOpenedId(record.id)}
       onDragStart={() => setDragged(record)}
@@ -147,15 +170,17 @@ function Month({ view, field, month, days, onMonth }: CalendarViewProps & { fiel
                     >
                       {Number(day.slice(8))}
                     </span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Add a record on ${label}`}
-                      className="size-6 text-muted-foreground group-hover/day:opacity-100 focus-visible:opacity-100 pointer-fine:opacity-0"
-                      onClick={() => void addAndOpen(view, { [field.id]: day })}
-                    >
-                      <Plus />
-                    </Button>
+                    {canChange && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Add a record on ${label}`}
+                        className="size-6 text-muted-foreground group-hover/day:opacity-100 focus-visible:opacity-100 pointer-fine:opacity-0"
+                        onClick={() => void addAndOpen(view, { [field.id]: dayValue(day) ?? day })}
+                      >
+                        <Plus />
+                      </Button>
+                    )}
                   </div>
                   {items.slice(0, items.length > PER_DAY ? PER_DAY - 1 : PER_DAY).map(chip)}
                   {items.length > PER_DAY && (
@@ -184,8 +209,9 @@ function Month({ view, field, month, days, onMonth }: CalendarViewProps & { fiel
           </div>
         </div>
       </div>
-      <ViewFooter view={view} />
-      <OpenedRecord view={view} records={days.flatMap((day) => byDay.get(day) ?? [])} />
+      {/* The server also finds those of the days around, because it does not know the time zone. */}
+      <ViewFooter view={view.query.hasNextPage ? view : { ...view, total: placed.length }} />
+      <OpenedRecord view={view} records={placed} />
     </>
   );
 }

@@ -1,16 +1,19 @@
-import { canSort } from '@gridbase/shared';
-import type {
-  Calculation,
-  ChartShape,
-  DateInterval,
-  ElementData,
-  ElementHeight,
-  ElementType,
-  ElementWidth,
-  PageContent,
-  PageElement,
-  TableDetail,
-  ViewElement,
+import {
+  canSort,
+  numberOptionsOf,
+  valueTypeOf,
+  type Calculation,
+  type ChartShape,
+  type DateInterval,
+  type ElementData,
+  type ElementHeight,
+  type ElementType,
+  type ElementWidth,
+  type Field,
+  type PageContent,
+  type PageElement,
+  type TableDetail,
+  type ViewElement,
 } from '@gridbase/shared';
 
 export const elementNames: Record<ElementType, string> = {
@@ -74,6 +77,19 @@ export function newElementId() {
 export const calculationsFor = (shape: ChartShape | undefined): Calculation[] =>
   shape === 'donut' ? ['count', 'sum'] : ['count', 'sum', 'average', 'min', 'max'];
 
+export const isNumber = (field: Field) => valueTypeOf(field) === 'NUMBER';
+export const isDate = (field: Field) => ['DATE', 'DATETIME'].includes(valueTypeOf(field));
+
+/** Some numbers say nothing when they are added up. */
+const canAddUp = (field: Field) =>
+  isNumber(field) &&
+  field.type !== 'AUTONUMBER' &&
+  !['percent', 'rating'].includes(numberOptionsOf(field).format ?? '');
+
+/** The field that charts are made of first. A date that people fill in says more than others. */
+const dateOf = (fields: Field[]) =>
+  fields.find((field) => isDate(field) && field.type.startsWith('DATE')) ?? fields.find(isDate);
+
 /** New grids start with a few fields, so nothing is shown by accident. */
 const FIRST_FIELDS = 6;
 
@@ -93,9 +109,7 @@ export function newElement(type: Exclude<ElementType, 'text'>, table: TableDetai
       return { type, ...source, title: `Total ${table.name}`, width: 3, calculation: 'count' };
     case 'chart': {
       const by =
-        fields.find((field) => field.type === 'SELECT') ??
-        fields.find((field) => field.type === 'DATE') ??
-        fields.find((field) => canSort(field.type));
+        fields.find((field) => field.type === 'SELECT') ?? dateOf(fields) ?? fields.find(canSort);
       return {
         type,
         ...source,
@@ -103,7 +117,7 @@ export function newElement(type: Exclude<ElementType, 'text'>, table: TableDetai
         width: 6,
         height: 'medium',
         calculation: 'count',
-        shape: by?.type === 'DATE' ? 'line' : 'column',
+        shape: by && isDate(by) ? 'line' : 'column',
         // Not a field, so the settings ask for one.
         groupBy: by?.id ?? table.id,
         interval: 'month',
@@ -138,7 +152,7 @@ export function newPage(start: PageStart, table: TableDetail | undefined): PageC
   if (start === 'list') return { elements: [grid] };
 
   const select = table.fields.find(({ type }) => type === 'SELECT');
-  const date = table.fields.find(({ type }) => type === 'DATE');
+  const date = dateOf(table.fields);
   const count = newElement('number', table);
   const numbers: PageElement[] = [count];
   const first = select?.choices[0];
@@ -150,7 +164,7 @@ export function newPage(start: PageStart, table: TableDetail | undefined): PageC
       filter: { match: 'all', conditions },
     } as PageElement);
   }
-  for (const field of table.fields.filter(({ type }) => type === 'NUMBER').slice(0, MAX_SUMS)) {
+  for (const field of table.fields.filter(canAddUp).slice(0, MAX_SUMS)) {
     numbers.push({
       ...newElement('number', table),
       title: `Total ${field.name}`,
@@ -164,7 +178,7 @@ export function newPage(start: PageStart, table: TableDetail | undefined): PageC
           {
             ...newElement('chart', table),
             title: `${table.name} by ${field.name}`,
-            shape: field.type === 'DATE' ? 'line' : 'column',
+            shape: isDate(field) ? 'line' : 'column',
             groupBy: field.id,
           } as PageElement,
         ]

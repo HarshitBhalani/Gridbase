@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { api } from '@/lib/api';
-import { tableQuery } from './element-settings';
+import { tableQuery } from '@/lib/tables';
 import { newPage, PAGE_STARTS, type PageStart } from './elements';
 
 export const editorPath = (baseId: string, pageId: string) =>

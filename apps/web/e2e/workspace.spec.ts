@@ -90,7 +90,7 @@ test('a base can start from a template or a CSV file', async ({ page }) => {
   await page.getByText('Inventory', { exact: true }).click();
   await page.getByRole('button', { name: 'Create base' }).click();
   await expect(page.getByText('4 records')).toBeVisible();
-  await expectRows(page, [['Desk lamp', 'LA-101', 'Lamps', '42', '39.5', 'Not checked']]);
+  await expectRows(page, [['Desk lamp', 'LA-101', 'Lamps', '42', '$39.50', 'Not checked']]);
 
   await page.getByRole('link', { name: 'Home' }).click();
   await expect(page.getByRole('link', { name: 'My workspace' })).toBeVisible();

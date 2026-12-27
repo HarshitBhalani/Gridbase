@@ -52,7 +52,7 @@ test('an interface can be built, published, used and shared', async ({ page, bro
   await expect(numberOf(page, 'Biggest deal')).toHaveText('250');
   await edit(page, 'Projects');
   await settings.getByLabel('Due').uncheck();
-  await settings.getByLabel('Members can edit records').check();
+  await settings.getByLabel('Records can be edited here').check();
   await status(page, 'Not published yet');
   await page.getByRole('button', { name: 'Publish' }).click();
   await status(page, /^Published/);

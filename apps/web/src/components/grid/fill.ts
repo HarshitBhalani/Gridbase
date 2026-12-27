@@ -1,5 +1,7 @@
 import {
+  emptyValue,
   RECORDS_PER_FILL,
+  sameValue,
   type CellValue,
   type Field,
   type FillInput,
@@ -60,9 +62,9 @@ export async function fillField(options: FillOptions): Promise<void> {
       const { cells } = await api.fillCells(tableId, input, signal);
       const values = new Map(cells.map(({ id, value }) => [id, value]));
       const changes = batch.flatMap(({ id, values: { [field.id]: old } }) => {
-        const before = old ?? (field.type === 'CHECKBOX' ? false : null);
+        const before = old ?? emptyValue(field.type);
         const after = values.get(id) ?? before;
-        return after === before ? [] : [{ id, fieldId: field.id, before, after }];
+        return sameValue(after, before) ? [] : [{ id, fieldId: field.id, before, after }];
       });
       await editor.apply({ changes, group });
       const { error } = editor.getState();

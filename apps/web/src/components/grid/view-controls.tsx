@@ -22,9 +22,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { NativeSelect } from '@/components/ui/native-select';
 import { FieldIcon } from './field-icon';
 import { FilterEditor, SortEditor } from './filter-editor';
-import { toLayout, toView, type ViewDraft } from './view';
+import { hasDates, toLayout, toView, type ViewDraft } from './view';
 
 interface ViewControlsProps {
+  tableId: string;
   fields: Field[];
   draft: ViewDraft;
   onChange: (draft: ViewDraft) => void;
@@ -32,7 +33,7 @@ interface ViewControlsProps {
 }
 
 /** Search, filter, sort and layout. */
-export function ViewControls({ fields, draft, onChange, searchRef }: ViewControlsProps) {
+export function ViewControls({ tableId, fields, draft, onChange, searchRef }: ViewControlsProps) {
   const active = toView(draft, fields);
 
   const layout = toLayout(draft, fields);
@@ -65,7 +66,7 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
             <label className="flex flex-col gap-1.5">
               Show records by
               <FieldSelect
-                fields={fields.filter(({ type }) => type === 'DATE')}
+                fields={fields.filter(hasDates)}
                 required
                 value={layout.dateBy}
                 onChange={(dateBy) => setLayout({ dateBy })}
@@ -99,7 +100,7 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
                     })
                   }
                 />
-                <FieldIcon type={field.type} />
+                <FieldIcon field={field} />
                 <span className="truncate">{field.name}</span>
               </label>
             ))}
@@ -113,6 +114,7 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
         </ControlButton>
         <PopoverContent aria-label="Filter">
           <FilterEditor
+            tableId={tableId}
             fields={fields}
             filter={draft}
             onChange={(filter) => onChange({ ...draft, ...filter })}
@@ -144,7 +146,7 @@ export function ViewControls({ fields, draft, onChange, searchRef }: ViewControl
             <label className="flex flex-col gap-1.5">
               Group records by
               <FieldSelect
-                fields={fields.filter(({ type }) => canSort(type))}
+                fields={fields.filter(canSort)}
                 value={layout.groupBy}
                 onChange={(groupBy) => setLayout({ groupBy })}
               />

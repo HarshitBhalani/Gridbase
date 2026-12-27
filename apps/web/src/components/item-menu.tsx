@@ -1,5 +1,6 @@
 'use client';
 
+import { TRASH_DAYS } from '@gridbase/shared';
 import { useMutation } from '@tanstack/react-query';
 import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -33,6 +34,8 @@ interface ItemMenuProps {
     | 'form'
     | 'automation';
   name: string;
+  /** Whether the role of the person allows to rename and delete this. `actions` stay without it. */
+  canChange?: boolean;
   /** What else is lost when this is deleted. */
   deleteWarning: string;
   /** Either a plain rename, or a dialog of its own for things with more to edit. */
@@ -45,10 +48,13 @@ interface ItemMenuProps {
   chevron?: boolean;
 }
 
+const inTrash: ItemMenuProps['kind'][] = ['base', 'table', 'field'];
+
 /** Edit and delete actions for a workspace, base, table or field. */
 export function ItemMenu({
   kind,
   name,
+  canChange = true,
   deleteWarning,
   onRename,
   editDialog,
@@ -59,6 +65,7 @@ export function ItemMenu({
   const [dialog, setDialog] = useState<'edit' | 'delete'>();
   const toggleEdit = (open: boolean) => setDialog(open ? 'edit' : undefined);
   const remove = useMutation({ mutationFn: onDelete, onSuccess: () => setDialog(undefined) });
+  if (!canChange && actions.length === 0) return null;
 
   return (
     <>
@@ -69,17 +76,21 @@ export function ItemMenu({
           {chevron ? <ChevronDown /> : <MoreHorizontal />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align={chevron ? 'start' : 'end'} className="w-auto min-w-40">
-          <DropdownMenuItem onClick={() => setDialog('edit')}>
-            {editDialog ? 'Edit' : 'Rename'}
-          </DropdownMenuItem>
+          {canChange && (
+            <DropdownMenuItem onClick={() => setDialog('edit')}>
+              {editDialog ? 'Edit' : 'Rename'}
+            </DropdownMenuItem>
+          )}
           {actions.map(({ label, disabled, onSelect }) => (
             <DropdownMenuItem key={label} disabled={disabled} onClick={onSelect}>
               {label}
             </DropdownMenuItem>
           ))}
-          <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
-            Delete
-          </DropdownMenuItem>
+          {canChange && (
+            <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
+              Delete
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {editDialog?.(dialog === 'edit', toggleEdit)}
@@ -100,7 +111,12 @@ export function ItemMenu({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{name}”?</AlertDialogTitle>
-            <AlertDialogDescription>{deleteWarning} This cannot be undone.</AlertDialogDescription>
+            <AlertDialogDescription>
+              {deleteWarning}{' '}
+              {inTrash.includes(kind)
+                ? `You can bring it back from the trash for ${TRASH_DAYS} days.`
+                : 'This cannot be undone.'}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {remove.error && (
             <p role="alert" className="text-sm text-destructive">

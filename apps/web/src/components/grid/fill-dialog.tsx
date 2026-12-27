@@ -1,4 +1,4 @@
-import { MAX_PROMPT_LENGTH, type Field, type RecordQuery } from '@gridbase/shared';
+import { MAX_PROMPT_LENGTH, type Field, type FieldType, type RecordQuery } from '@gridbase/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { WithAi } from '@/components/ai/with-ai';
@@ -22,13 +22,14 @@ import type { OpenView } from './open-view';
 
 const LIMITS = [10, 100, 500];
 
-const examples = {
+const examples: Partial<Record<FieldType, string>> = {
   TEXT: 'One sentence that sums up the notes',
   NUMBER: 'How many people the company has',
   DATE: 'The day by which they want an answer',
   CHECKBOX: 'Ticked, if the message is a complaint',
   SELECT: 'How urgent the message sounds',
-  FILES: '',
+  DATETIME: 'When the meeting starts',
+  MULTISELECT: 'All topics that the message is about',
 };
 
 interface FillDialogProps {

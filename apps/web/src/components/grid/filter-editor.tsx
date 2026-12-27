@@ -1,23 +1,24 @@
 import {
   canSort,
-  FILTER_OPERATORS,
+  formatCell,
+  hasChoices,
   MAX_CONDITIONS,
   MAX_SORTS,
   needsValue,
+  operatorsOf,
+  parseText,
+  valueTypeOf,
   type Field,
   type FilterOperator,
+  type ValueType,
 } from '@gridbase/shared';
 import { Plus, X } from 'lucide-react';
+import { useMembers } from '@/components/records/pickers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import {
-  conditionValue,
-  newCondition,
-  type DraftCondition,
-  type FilterDraft,
-  type Sort,
-} from './view';
+import { localTime, TIME_LIMITS } from '@/lib/dates';
+import { newCondition, type DraftCondition, type FilterDraft, type Sort } from './view';
 
 const operatorNames: Record<FilterOperator, string> = {
   contains: 'contains',
@@ -31,14 +32,16 @@ const operatorNames: Record<FilterOperator, string> = {
   isEmpty: 'is empty',
   isNotEmpty: 'is not empty',
 };
-const dateOperatorNames: Partial<typeof operatorNames> = {
-  gt: 'is after',
-  gte: 'is on or after',
-  lt: 'is before',
-  lte: 'is on or before',
+const otherNames: Partial<Record<ValueType, Partial<typeof operatorNames>>> = {
+  DATE: { gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' },
+  DATETIME: { gt: 'is after', gte: 'is at or after', lt: 'is before', lte: 'is at or before' },
+  MULTISELECT: { contains: 'has', notContains: 'does not have' },
 };
+const comparesWhole = (operator: FilterOperator) => operator === 'is' || operator === 'isNot';
 
 interface FilterEditorProps {
+  /** The table that the fields belong to. */
+  tableId: string;
   fields: Field[];
   filter: FilterDraft;
   onChange: (filter: FilterDraft) => void;
@@ -48,11 +51,13 @@ interface FilterEditorProps {
 
 /** The conditions that records have to match. */
 export function FilterEditor({
-  fields,
+  tableId,
+  fields: all,
   filter,
   onChange,
   empty = 'Show only the records that match conditions.',
 }: FilterEditorProps) {
+  const fields = all.filter((field) => operatorsOf(field).length > 0);
   const byId = new Map(fields.map((field) => [field.id, field]));
   const conditions = filter.conditions.filter(({ fieldId }) => byId.has(fieldId));
   const setConditions = (next: DraftCondition[]) =>
@@ -78,6 +83,7 @@ export function FilterEditor({
       {conditions.map((condition, index) => (
         <ConditionRow
           key={index}
+          tableId={tableId}
           fields={fields}
           field={byId.get(condition.fieldId)!}
           condition={condition}
@@ -106,7 +112,7 @@ export function SortEditor({ fields, sort: all, onChange: setSort }: SortEditorP
   const byId = new Map(fields.map((field) => [field.id, field]));
   const sort = all.filter(({ fieldId }) => byId.has(fieldId));
   const unsorted = fields.filter(
-    ({ id, type }) => canSort(type) && !sort.some(({ fieldId }) => fieldId === id),
+    (field) => canSort(field) && !sort.some(({ fieldId }) => fieldId === field.id),
   );
   return (
     <>
@@ -162,6 +168,7 @@ export function SortEditor({ fields, sort: all, onChange: setSort }: SortEditorP
 }
 
 interface ConditionRowProps {
+  tableId: string;
   fields: Field[];
   field: Field;
   condition: DraftCondition;
@@ -170,15 +177,22 @@ interface ConditionRowProps {
   onRemove: () => void;
 }
 
-function ConditionRow({ fields, field, condition, number, onChange, onRemove }: ConditionRowProps) {
-  const { operator, text } = condition;
-  const value = {
-    'aria-label': `Value ${number}`,
-    className: 'w-44',
-    value: text,
-    onChange: (event: { target: { value: string } }) =>
-      onChange({ ...condition, text: event.target.value }),
-  };
+function ConditionRow(props: ConditionRowProps) {
+  const { tableId, fields, field, condition, number, onChange, onRemove } = props;
+  const { operator, value } = condition;
+  const type = valueTypeOf(field);
+  const common = { 'aria-label': `Value ${number}`, className: 'w-44' };
+  // Records are found by their names. "is" would need an ID.
+  const operators = operatorsOf(field).filter(
+    (name) => field.type !== 'LINK' || !comparesWhole(name) || name === operator,
+  );
+  const choose = (next: string) => onChange({ ...condition, value: next || undefined });
+
+  function changeOperator(next: FilterOperator) {
+    // For people, one kind of condition takes a text and the other a person.
+    const stays = type !== 'REFERENCE' || comparesWhole(next) === comparesWhole(operator);
+    onChange(stays ? { ...condition, operator: next } : { fieldId: field.id, operator: next });
+  }
   return (
     // Phones are too narrow for a single line.
     <div className="flex items-center gap-2 max-sm:mb-2 max-sm:flex-wrap">
@@ -200,20 +214,22 @@ function ConditionRow({ fields, field, condition, number, onChange, onRemove }: 
         aria-label={`Condition ${number}`}
         className="w-40"
         value={operator}
-        onChange={(event) =>
-          onChange({ ...condition, operator: event.target.value as FilterOperator })
-        }
+        onChange={(event) => changeOperator(event.target.value as FilterOperator)}
       >
-        {FILTER_OPERATORS[field.type].map((name) => (
+        {operators.map((name) => (
           <option key={name} value={name}>
-            {(field.type === 'DATE' && dateOperatorNames[name]) || operatorNames[name]}
+            {otherNames[type]?.[name] ?? operatorNames[name]}
           </option>
         ))}
       </NativeSelect>
       {!needsValue(operator) ? (
         <span className="w-44" />
-      ) : field.type === 'SELECT' ? (
-        <NativeSelect {...value}>
+      ) : hasChoices(field.type) ? (
+        <NativeSelect
+          {...common}
+          value={field.choices.some(({ id }) => id === value) ? String(value) : ''}
+          onChange={(event) => choose(event.target.value)}
+        >
           <option value="">Choose…</option>
           {field.choices.map(({ id, name }) => (
             <option key={id} value={id}>
@@ -221,22 +237,92 @@ function ConditionRow({ fields, field, condition, number, onChange, onRemove }: 
             </option>
           ))}
         </NativeSelect>
-      ) : field.type === 'CHECKBOX' ? (
-        <NativeSelect {...value}>
+      ) : type === 'CHECKBOX' ? (
+        <NativeSelect
+          {...common}
+          value={String(value ?? true)}
+          onChange={(event) => onChange({ ...condition, value: event.target.value === 'true' })}
+        >
           <option value="true">Checked</option>
           <option value="false">Not checked</option>
         </NativeSelect>
+      ) : type === 'REFERENCE' && field.type !== 'LINK' && comparesWhole(operator) ? (
+        <MemberSelect {...common} tableId={tableId} value={value} onChange={choose} />
       ) : (
-        <Input
-          {...value}
-          type={field.type === 'DATE' ? 'date' : 'text'}
-          inputMode={field.type === 'NUMBER' ? 'decimal' : undefined}
-          maxLength={1000}
-          aria-invalid={conditionValue(field, text) === undefined || undefined}
-        />
+        <TypedValue {...common} field={field} condition={condition} onChange={onChange} />
       )}
       <RemoveButton label={`Remove condition ${number}`} onClick={onRemove} />
     </div>
+  );
+}
+
+interface MemberSelectProps {
+  'aria-label': string;
+  className: string;
+  tableId: string;
+  value: DraftCondition['value'];
+  onChange: (id: string) => void;
+}
+
+function MemberSelect({ tableId, value, onChange, ...props }: MemberSelectProps) {
+  const members = useMembers(tableId).data?.members;
+  const isKnown = !value || !members || members.some(({ id }) => id === value);
+  return (
+    <NativeSelect
+      {...props}
+      value={String(value ?? '')}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="">{members ? 'Choose…' : 'Loading…'}</option>
+      {!isKnown && <option value={String(value)}>Someone who left</option>}
+      {members?.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
+    </NativeSelect>
+  );
+}
+
+const inputTypes: Partial<Record<ValueType, string>> = { DATE: 'date', DATETIME: 'datetime-local' };
+
+interface TypedValueProps {
+  'aria-label': string;
+  className: string;
+  field: Field;
+  condition: DraftCondition;
+  onChange: (condition: DraftCondition) => void;
+}
+
+function TypedValue({ field, condition, onChange, ...props }: TypedValueProps) {
+  const { value, text } = condition;
+  const type = valueTypeOf(field);
+  const written =
+    value === undefined
+      ? ''
+      : // People and records are searched for by a text.
+        type === 'REFERENCE' || type === 'LIST'
+        ? String(value)
+        : type === 'DATETIME'
+          ? localTime(String(value))
+          : formatCell(field, value);
+  return (
+    <Input
+      {...props}
+      type={inputTypes[type] ?? 'text'}
+      inputMode={type === 'NUMBER' ? 'decimal' : undefined}
+      maxLength={1000}
+      {...(type === 'DATETIME' && TIME_LIMITS)}
+      value={text ?? written}
+      aria-invalid={Boolean(text) && value === undefined ? true : undefined}
+      onChange={({ target }) =>
+        onChange({
+          ...condition,
+          text: target.value,
+          value: (parseText(field, target.value) ?? undefined) as DraftCondition['value'],
+        })
+      }
+    />
   );
 }
 

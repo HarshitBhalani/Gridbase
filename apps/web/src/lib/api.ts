@@ -1,6 +1,9 @@
 import {
   type AiSettings,
   type AnswerInput,
+  type CommentInput,
+  type RecordActivity,
+  type RecordComment,
   type Attachment,
   type AutomationDetail,
   type AutomationRun,
@@ -9,6 +12,7 @@ import {
   type ServerSettings,
   type CreateFormInput,
   type FormDetail,
+  type InviteInput,
   type InviteSummary,
   type OpenForm,
   type UpdateFormInput,
@@ -21,6 +25,7 @@ import {
   type BaseDetail,
   type BasePlan,
   type BaseSummary,
+  type BaseTrash,
   type BaseUseInput,
   type ConnectAiInput,
   type CreateApiKeyInput,
@@ -45,6 +50,8 @@ import {
   type TableRecord,
   type TableSummary,
   type TableWithViews,
+  type TrashedBase,
+  type TrashItemInput,
   type UpdateFieldInput,
   type UpdatePageInput,
   type UpdateViewInput,
@@ -150,8 +157,8 @@ export const api = {
     request<void>('POST', at('open-forms', token), answer),
   getTeam: (workspaceId: string) =>
     request<WorkspaceTeam>('GET', `${at('workspaces', workspaceId)}/team`),
-  createInvite: (workspaceId: string) =>
-    request<WorkspaceTeam>('PUT', `${at('workspaces', workspaceId)}/invite`),
+  createInvite: (workspaceId: string, invite: InviteInput) =>
+    request<WorkspaceTeam>('PUT', `${at('workspaces', workspaceId)}/invite`, invite),
   endInvite: (workspaceId: string) =>
     request<void>('DELETE', `${at('workspaces', workspaceId)}/invite`),
   setRole: (workspaceId: string, userId: string, role: WorkspaceRole) =>
@@ -206,6 +213,21 @@ export const api = {
     request<void>('POST', `${at('tables', tableId)}/records/delete`, { ids }),
   restoreRecords: (tableId: string, ids: string[]) =>
     request<void>('POST', `${at('tables', tableId)}/records/restore`, { ids }),
+  listTrashedBases: () => request<TrashedBase[]>('GET', 'trash'),
+  getTrash: (baseId: string) => request<BaseTrash>('GET', `${at('bases', baseId)}/trash`),
+  restore: (item: TrashItemInput) => request<void>('POST', 'trash/restore', item),
+  /** For good. It must be in the trash already. */
+  removeForGood: (item: TrashItemInput) => request<void>('POST', 'trash/delete', item),
+  getActivity: (tableId: string, recordId: string) =>
+    request<RecordActivity>('GET', `${at('tables', tableId)}/${at('records', recordId)}/activity`),
+  addComment: (tableId: string, recordId: string, comment: CommentInput) =>
+    request<RecordComment>(
+      'POST',
+      `${at('tables', tableId)}/${at('records', recordId)}/comments`,
+      comment,
+    ),
+  updateComment: (id: string, comment: CommentInput) =>
+    request<RecordComment>('PATCH', at('comments', id), comment),
   rename: (
     kind: 'workspaces' | 'bases' | 'tables' | 'interfaces' | 'forms',
     id: string,
@@ -221,7 +243,8 @@ export const api = {
       | 'interfaces'
       | 'pages'
       | 'forms'
-      | 'automations',
+      | 'automations'
+      | 'comments',
     id: string,
   ) => request<void>('DELETE', at(kind, id)),
 };

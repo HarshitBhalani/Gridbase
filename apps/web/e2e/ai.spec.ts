@@ -1,3 +1,4 @@
+import type { CellValue } from '@gridbase/shared';
 import { expect, test, type Page } from '@playwright/test';
 import { KEY, recordsIn, startClaude } from './claude';
 import { cell, expectRows, openTable, ownAddress, reload, signUp } from './support';
@@ -144,7 +145,7 @@ test('a field is filled in for many records', async ({ page }) => {
 });
 
 test('filling in can be stopped, and says why it fails', async ({ page }) => {
-  await openTable(page, [{ name: 'City', type: 'TEXT' }], 40);
+  const table = await openTable(page, [{ name: 'City', type: 'TEXT' }], 40);
   await page.getByRole('button', { name: 'Options for City' }).click();
   await page.getByRole('menuitem', { name: 'Fill in with AI' }).click();
   await connect(page);
@@ -168,7 +169,13 @@ test('filling in can be stopped, and says why it fails', async ({ page }) => {
   await expect(dialog.getByText('The answer of Claude was not complete.')).toBeVisible();
   await expect(dialog.getByLabel('What belongs in “City”?')).toHaveValue('Any city');
   await dialog.getByRole('button', { name: 'Close' }).click();
-  await expect(page.locator('[role=gridcell][data-col="1"]', { hasText: 'Pune' })).toHaveCount(10);
+  // Several requests are sent at once, so the ten that were answered can be anywhere in the table.
+  const { id, fields } = await table();
+  const { records } = await (await page.request.get(`/api/tables/${id}/records`)).json();
+  const cities = records.map(
+    ({ values }: { values: Record<string, CellValue> }) => values[fields[1]!.id],
+  );
+  expect(cities.filter((city: CellValue) => city === 'Pune')).toHaveLength(10);
 });
 
 test('owners decide about the key', async ({ page, browser }) => {
@@ -188,7 +195,9 @@ test('owners decide about the key', async ({ page, browser }) => {
   await dialog.getByRole('button', { name: 'Close' }).click();
 
   const workspaceId = page.url().split('/').at(-1)!;
-  const invite = await page.request.put(`/api/workspaces/${workspaceId}/invite`);
+  const invite = await page.request.put(`/api/workspaces/${workspaceId}/invite`, {
+    data: { role: 'CREATOR' },
+  });
   const context = await browser.newContext(ownAddress());
   const member = await context.newPage();
   await signUp(member);

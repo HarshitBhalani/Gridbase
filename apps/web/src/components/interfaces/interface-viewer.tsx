@@ -1,6 +1,6 @@
 'use client';
 
-import type { CellValue, Field, InterfaceView } from '@gridbase/shared';
+import { isComputed, type CellValue, type Field, type InterfaceView } from '@gridbase/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { QueryState } from '@/components/query-state';
@@ -83,6 +83,21 @@ export function OpenRecord({ opened, onOpen }: OpenRecordProps) {
       api.updateRecords(editIn, [{ id, values: { [field.id]: value } }]),
     // One after the other, so the last change wins.
     scope: { id: 'record-panel' },
+    // Saving a cell can change those that are worked out from it.
+    onSuccess: ([saved]) =>
+      onOpen(
+        (current) =>
+          current &&
+          saved && {
+            ...current,
+            records: current.records.map((other) => {
+              if (other.id !== saved.id) return other;
+              const computed = current.fields.filter(({ type }) => isComputed(type));
+              const values = computed.map(({ id }) => [id, saved.values[id] ?? null] as const);
+              return { ...other, values: { ...other.values, ...Object.fromEntries(values) } };
+            }),
+          },
+      ),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['view'] });
       void queryClient.invalidateQueries({ queryKey: ['element'] });

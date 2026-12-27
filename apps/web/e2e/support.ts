@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import type { CellValue, FieldType, TableDetail } from '@gridbase/shared';
+import type { CellValue, FieldOptions, FieldType, TableDetail } from '@gridbase/shared';
 import { expect, type Page } from '@playwright/test';
 
 export const PASSWORD = 'correct horse battery';
@@ -49,7 +49,12 @@ export async function reload(page: Page) {
  */
 export async function openTable(
   page: Page,
-  fields: { name: string; type: FieldType; choices?: { name: string }[] }[] = [],
+  fields: {
+    name: string;
+    type: FieldType;
+    choices?: { name: string }[];
+    options?: FieldOptions;
+  }[] = [],
   rows: number | Record<string, CellValue>[] = 0,
 ) {
   await signUp(page);

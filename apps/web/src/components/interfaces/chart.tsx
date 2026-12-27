@@ -1,6 +1,6 @@
 import type { ChartGroup, ChartShape } from '@gridbase/shared';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { formatNumber, formatShort } from '@/lib/format';
+import { formatNumber, formatShort, type NumberOptions } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const EMPTY = '(Empty)';
@@ -10,9 +10,12 @@ interface ChartProps {
   shape: ChartShape;
   title: string;
   groups: ChartGroup[];
+  /** How the numbers look. */
+  options?: NumberOptions;
 }
 
-export function Chart({ shape, title, groups }: ChartProps) {
+export function Chart({ groups, ...props }: ChartProps) {
+  const { shape, options } = props;
   const drawn = shape === 'donut' ? groups.filter(({ value }) => (value ?? 0) > 0) : groups;
   if (!drawn.some(({ value }) => value !== null)) {
     return (
@@ -21,9 +24,9 @@ export function Chart({ shape, title, groups }: ChartProps) {
       </p>
     );
   }
-  if (shape === 'bar') return <Bars groups={drawn} />;
-  if (shape === 'donut') return <Donut groups={drawn} />;
-  return <Plot shape={shape} title={title} groups={drawn} />;
+  if (shape === 'bar') return <Bars groups={drawn} options={options} />;
+  if (shape === 'donut') return <Donut groups={drawn} options={options} />;
+  return <Plot {...props} groups={drawn} />;
 }
 
 /** Zero is always part of it, so the length of a bar means something. */
@@ -33,9 +36,11 @@ const rangeOf = (groups: ChartGroup[]) => {
 };
 
 /** One row for each group, with its number at the end of the bar. */
-function Bars({ groups }: { groups: ChartGroup[] }) {
+function Bars({ groups, options }: Pick<ChartProps, 'groups' | 'options'>) {
   const { min, max } = rangeOf(groups);
   const percent = (value: number) => ((value - min) / (max - min || 1)) * 100;
+  const texts = groups.map(({ value }) => (value === null ? '–' : formatShort(value, options)));
+  const room = `${Math.max(...texts.map((text) => text.length)) + 2}ch`;
   return (
     <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
       {groups.map((group, index) => {
@@ -49,7 +54,7 @@ function Bars({ groups }: { groups: ChartGroup[] }) {
             <span className="truncate" title={nameOf(group)}>
               {nameOf(group)}
             </span>
-            <span className="relative mr-14 h-5">
+            <span className="relative h-5 tabular-nums" style={{ marginRight: room }}>
               <span
                 className={cn(
                   'absolute inset-y-0 bg-chart-1',
@@ -58,10 +63,10 @@ function Bars({ groups }: { groups: ChartGroup[] }) {
                 style={{ left: `${from}%`, width: `${to - from}%` }}
               />
               <span
-                className="absolute inset-y-0 pl-2 leading-5 whitespace-nowrap tabular-nums"
+                className="absolute inset-y-0 pl-2 leading-5 whitespace-nowrap"
                 style={{ left: `${to}%` }}
               >
-                {group.value === null ? '–' : formatShort(group.value)}
+                {texts[index]}
               </span>
             </span>
           </li>
@@ -97,6 +102,13 @@ export function ticksFor({ min, max }: { min: number; max: number }, whole: bool
   return Array.from({ length: to - from + 1 }, (_, index) => (from + index) * size);
 }
 
+/** Times are counted in hours and quarters of an hour, not in hundreds of seconds. */
+function unitFor({ min, max }: { min: number; max: number }, options: NumberOptions = {}) {
+  if (options.format !== 'duration') return 1;
+  const hours = (max - min) / 3600;
+  return hours >= 4 ? 3600 : hours >= 1 ? 900 : 60;
+}
+
 const CHARACTER = 6.6;
 const MAX_LABEL = 110;
 const TOP = 10;
@@ -105,13 +117,17 @@ const MAX_COLUMN = 24;
 const MAX_DOTS = 24;
 
 /** Columns or a line over the groups. Pointing at a group shows its number. */
-function Plot({ shape, title, groups }: ChartProps) {
+function Plot({ shape, title, groups, options }: ChartProps) {
   const { ref, width, height } = useSize();
   const [active, setActive] = useState<number>();
   const whole = groups.every(({ value }) => Number.isInteger(value ?? 0));
-  const ticks = ticksFor(rangeOf(groups), whole);
+  const { min, max } = rangeOf(groups);
+  const unit = unitFor({ min, max }, options);
+  const ticks = ticksFor({ min: min / unit, max: max / unit }, whole || unit > 1).map(
+    (tick) => tick * unit,
+  );
   const [low, high] = [ticks[0]!, ticks.at(-1)!];
-  const left = Math.max(...ticks.map((tick) => formatShort(tick).length)) * CHARACTER + 14;
+  const left = Math.max(...ticks.map((tick) => formatShort(tick, options).length)) * CHARACTER + 14;
   const band = Math.max(0, width - left - 4) / groups.length;
   const x = (index: number) => left + band * (index + 0.5);
   const y = (value: number) =>
@@ -145,7 +161,7 @@ function Plot({ shape, title, groups }: ChartProps) {
           {groups.map((group, index) => (
             <tr key={index}>
               <th scope="row">{nameOf(group)}</th>
-              <td>{formatNumber(group.value)}</td>
+              <td>{formatNumber(group.value, options)}</td>
             </tr>
           ))}
         </tbody>
@@ -179,7 +195,7 @@ function Plot({ shape, title, groups }: ChartProps) {
                 textAnchor="end"
                 className="fill-muted-foreground text-[0.6875rem] tabular-nums"
               >
-                {formatShort(tick)}
+                {formatShort(tick, options)}
               </text>
             </g>
           ))}
@@ -253,7 +269,7 @@ function Plot({ shape, title, groups }: ChartProps) {
             x(active!) > width / 2 ? { right: width - x(active!) + 12 } : { left: x(active!) + 12 }
           }
         >
-          <p className="font-semibold tabular-nums">{formatNumber(pointed.value)}</p>
+          <p className="font-semibold tabular-nums">{formatNumber(pointed.value, options)}</p>
           <p className="truncate text-xs text-muted-foreground">{nameOf(pointed)}</p>
         </div>
       )}
@@ -311,7 +327,7 @@ function withOther(groups: ChartGroup[]) {
   ];
 }
 
-function Donut({ groups }: { groups: ChartGroup[] }) {
+function Donut({ groups, options }: Pick<ChartProps, 'groups' | 'options'>) {
   const [active, setActive] = useState<number>();
   const parts = withOther(groups);
   const total = parts.reduce((sum, { value }) => sum + value, 0);
@@ -321,6 +337,7 @@ function Donut({ groups }: { groups: ChartGroup[] }) {
   const share = (value: number) =>
     (value / total).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 0 });
   const faded = (index: number) => active !== undefined && active !== index && 'opacity-40';
+  const center = formatShort(active === undefined ? total : parts[active]!.value, options);
 
   return (
     <div className="flex min-h-0 flex-1 flex-wrap items-center justify-center gap-x-8 gap-y-3 overflow-y-auto">
@@ -347,9 +364,11 @@ function Donut({ groups }: { groups: ChartGroup[] }) {
           y={58}
           dy="0.35em"
           textAnchor="middle"
-          className="fill-foreground text-[1.125rem] font-semibold"
+          // Small enough for the hole in the middle.
+          fontSize={Math.min(18, 126 / center.length)}
+          className="fill-foreground font-semibold"
         >
-          {formatShort(active === undefined ? total : parts[active]!.value)}
+          {center}
         </text>
       </svg>
       <ul className="flex max-w-full min-w-40 flex-col gap-1.5 text-sm">
@@ -367,7 +386,7 @@ function Donut({ groups }: { groups: ChartGroup[] }) {
             <span className="min-w-0 flex-1 truncate" title={name}>
               {name}
             </span>
-            <span className="pl-3 tabular-nums">{formatShort(value)}</span>
+            <span className="pl-3 tabular-nums">{formatShort(value, options)}</span>
             <span className="w-10 text-right text-muted-foreground tabular-nums">
               {share(value)}
             </span>

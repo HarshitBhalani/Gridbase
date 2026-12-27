@@ -1,5 +1,11 @@
-import { MAX_PROMPT_LENGTH, NAME_MAX_LENGTH, type TablePlan } from '@gridbase/shared';
+import {
+  MAX_PROMPT_LENGTH,
+  NAME_MAX_LENGTH,
+  type PlannedField,
+  type TablePlan,
+} from '@gridbase/shared';
 import { useMutation } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { FieldIcon } from '@/components/grid/field-icon';
 import { Button } from '@/components/ui/button';
@@ -102,6 +108,8 @@ export function DescribeBase({ workspaceId, creating, onCreate }: DescribeBasePr
   );
 }
 
+const NAME: PlannedField = { name: 'Name', type: 'TEXT' };
+
 function Preview({ table: { name, fields, rows } }: { table: TablePlan }) {
   return (
     <li className="rounded-lg border p-3">
@@ -112,14 +120,20 @@ function Preview({ table: { name, fields, rows } }: { table: TablePlan }) {
         </span>
       </p>
       <ul aria-label={`Fields of ${name}`} className="mt-2 flex flex-wrap gap-1.5">
-        {[{ name: 'Name', type: 'TEXT' as const, choices: [] }, ...fields].map((field) => (
+        {[NAME, ...fields].map((field) => (
           <li
             key={field.name}
-            title={field.choices?.join(', ')}
+            title={field.linksTo ? `Linked to ${field.linksTo}` : field.choices?.join(', ')}
             className="flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-xs"
           >
-            <FieldIcon type={field.type} />
+            <FieldIcon field={field} />
             <span className="truncate">{field.name}</span>
+            {field.linksTo && (
+              <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                <ArrowRight aria-label="linked to" className="size-3 shrink-0" />
+                <span className="truncate">{field.linksTo}</span>
+              </span>
+            )}
           </li>
         ))}
       </ul>

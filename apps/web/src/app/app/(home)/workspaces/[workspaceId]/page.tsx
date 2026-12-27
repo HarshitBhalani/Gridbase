@@ -1,5 +1,6 @@
 'use client';
 
+import { can } from '@gridbase/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -29,12 +30,13 @@ export default function WorkspacePage({ params }: PageProps<'/app/workspaces/[wo
       {(all) => {
         const workspace = all.find(({ id }) => id === workspaceId);
         if (!workspace) return <NotFound />;
+        const { role } = workspace;
         return (
           <>
             <PageHeader
               title={workspace.name}
               menu={
-                workspace.role === 'OWNER' && (
+                can(role, 'manage') && (
                   <ItemMenu
                     chevron
                     kind="workspace"
@@ -54,11 +56,13 @@ export default function WorkspacePage({ params }: PageProps<'/app/workspaces/[wo
               }
             >
               <TeamDialog workspaceId={workspaceId} />
-              <AiDialog workspaceId={workspaceId} />
-              <Button onClick={() => openNewBase({ workspaceId })}>
-                <Plus />
-                New base
-              </Button>
+              {can(role, 'edit') && <AiDialog workspaceId={workspaceId} />}
+              {can(role, 'build') && (
+                <Button onClick={() => openNewBase({ workspaceId })}>
+                  <Plus />
+                  New base
+                </Button>
+              )}
             </PageHeader>
             <QueryState query={query}>
               {(bases) => (
