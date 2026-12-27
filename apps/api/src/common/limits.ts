@@ -36,6 +36,13 @@ export abstract class ConcurrencyInterceptor implements NestInterceptor {
   }
 }
 
+/** For people who are logged in. */
+@Injectable()
+export class UserConcurrency extends ConcurrencyInterceptor {
+  protected override ownerOf = (request: Request) =>
+    (request as Request & { user: { id: string } }).user.id;
+}
+
 export function tooMany(response: Response, retryAfter: number, message: string) {
   response.set('Retry-After', String(retryAfter));
   return new HttpException({ statusCode: 429, message, error: 'Too Many Requests' }, 429);

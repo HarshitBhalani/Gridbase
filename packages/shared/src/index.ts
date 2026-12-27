@@ -730,3 +730,68 @@ export interface AutomationRun {
   problem: string | null;
   createdAt: string;
 }
+
+/** The Claude models that a workspace can use. The first one is the default. */
+export const AI_MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'] as const;
+export type AiModel = (typeof AI_MODELS)[number];
+
+export const connectAiInput = z.strictObject({
+  /** Leave it out to keep the key that is there. */
+  key: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(/^sk-ant-[\w-]+$/, 'A key for the Claude API starts with sk-ant-')
+    .optional(),
+  model: z.enum(AI_MODELS),
+});
+export type ConnectAiInput = z.infer<typeof connectAiInput>;
+
+/** How a workspace uses Claude, with a key of its own. */
+export interface AiSettings {
+  /** Null while there is no key. */
+  connection: {
+    model: AiModel;
+    /** The end of the key. Only owners get to see it. */
+    hint: string | null;
+  } | null;
+  canChange: boolean;
+}
+
+export const MAX_PROMPT_LENGTH = 2000;
+const prompt = (missing: string) => z.string().trim().min(1, missing).max(MAX_PROMPT_LENGTH);
+
+export const planInput = z.strictObject({
+  description: prompt('Describe what you want to keep track of'),
+});
+export type PlanInput = z.infer<typeof planInput>;
+
+/** A table to create, with some records to start from. */
+export interface TablePlan {
+  name: string;
+  /** Those after "Name", which every table has. */
+  fields: { name: string; type: FieldType; choices?: string[] }[];
+  /** "Name" first, then a value for each field. Choices are given by name. */
+  rows: CellValue[][];
+}
+
+export interface BasePlan {
+  name: string;
+  tables: TablePlan[];
+}
+
+/** Few enough to be answered within a minute. */
+export const RECORDS_PER_FILL = 10;
+export const fillInput = z.strictObject({
+  fieldId: idParam,
+  instruction: prompt('Say what belongs in the cells'),
+  /** All that Claude gets to see of the records. */
+  readFieldIds: z.array(idParam).min(1, 'Choose a field for Claude to read').max(MAX_FIELDS),
+  recordIds: z.array(idParam).min(1).max(RECORDS_PER_FILL),
+});
+export type FillInput = z.infer<typeof fillInput>;
+
+/** The records that Claude has a value for. Nothing is saved yet. */
+export interface FilledCells {
+  cells: { id: string; value: CellValue }[];
+}

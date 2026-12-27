@@ -45,6 +45,8 @@ const envSchema = z
     MAIL_FROM: z.email().optional(),
     /** For tests: takes the emails instead of the service. */
     MAIL_API_URL: z.url({ protocol: /^https?$/ }).optional(),
+    /** Only another one in tests. */
+    CLAUDE_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.anthropic.com'),
     TRUSTED_PROXIES: z
       .string()
       .default('')

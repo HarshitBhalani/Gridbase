@@ -4,15 +4,11 @@ import {
   type WorkspaceRole,
   type WorkspaceTeam,
 } from '@gridbase/shared';
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { newToken } from '../common/visitors.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { requireOwner, roleOf } from './roles.js';
 
 const INVITE_DAYS = 7;
 
@@ -110,20 +106,6 @@ export class TeamService {
 }
 
 type Db = PrismaService | Prisma.TransactionClient;
-
-async function roleOf(db: Db, userId: string, workspaceId: string): Promise<WorkspaceRole> {
-  const member = await db.workspaceMember.findUnique({
-    where: { workspaceId_userId: { workspaceId, userId } },
-    select: { role: true },
-  });
-  if (!member) throw new NotFoundException('Workspace not found');
-  return member.role;
-}
-
-async function requireOwner(db: Db, userId: string, workspaceId: string) {
-  if ((await roleOf(db, userId, workspaceId)) === 'OWNER') return;
-  throw new ForbiddenException('Only the workspace owner can do this');
-}
 
 /** Two owners who leave at the same moment must not both succeed. */
 const lock = (tx: Prisma.TransactionClient, workspaceId: string) =>

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@thallesp/nestjs-better-auth';
+import { AiModule } from './ai/ai.module.js';
 import { createAuth } from './auth/auth.js';
 import { AutomationsModule } from './automations/automations.module.js';
 import { ConfigModule, ENV } from './config/config.module.js';
@@ -28,6 +29,7 @@ import { WorkspacesService } from './workspaces/workspaces.service.js';
     InterfacesModule,
     FormsModule,
     AutomationsModule,
+    AiModule,
     // Also adds a global guard: every route needs a login unless marked @AllowAnonymous().
     AuthModule.forRootAsync({
       inject: [PrismaService, ENV],

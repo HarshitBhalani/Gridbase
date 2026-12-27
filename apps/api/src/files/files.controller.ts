@@ -8,7 +8,6 @@ import {
 import {
   Controller,
   Get,
-  Injectable,
   Param,
   Post,
   Query,
@@ -20,7 +19,7 @@ import {
 import { AllowAnonymous, Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { ConcurrencyInterceptor, tooMany } from '../common/limits.js';
+import { tooMany, UserConcurrency } from '../common/limits.js';
 import { RateLimiter } from '../common/rate-limiter.js';
 import { FilesService, type OpenedFile } from './files.service.js';
 
@@ -35,12 +34,6 @@ const linkQuery = z.strictObject({
   signature: z.string().max(100),
 });
 type LinkQuery = z.infer<typeof linkQuery>;
-
-@Injectable()
-export class UserConcurrency extends ConcurrencyInterceptor {
-  protected override ownerOf = (request: Request) =>
-    (request as Request & { user: { id: string } }).user.id;
-}
 
 @Controller()
 export class FilesController {

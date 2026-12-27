@@ -96,6 +96,7 @@ model Workspace {
   bases     Base[]
   apiUsage  ApiUsage[]
   invite    Invite?
+  ai        AiConnection?
 
   @@map("workspace")
 }
@@ -122,6 +123,20 @@ model Invite {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@map("invite")
+}
+
+/// How a workspace uses Claude.
+model AiConnection {
+  workspaceId String    @id
+  /// Encrypted, see src/ai/key-box.ts
+  key         String
+  /// AI_MODELS in packages/shared
+  model       String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("ai_connection")
 }
 
 model Base {
