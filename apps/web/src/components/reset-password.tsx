@@ -3,24 +3,22 @@
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@gridbase/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useState } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authClient, explain, UNREACHABLE } from '@/lib/auth-client';
+import { useHydrated } from '@/lib/use-hydrated';
 
 /** Where the link of a forgotten password leads. */
 export function ResetPassword({ token }: { token: string }) {
   const queryClient = useQueryClient();
-  const [password, setPassword] = useState('');
+  const isReady = useHydrated();
   const save = useMutation({
     /** Resolves with whether the link still worked. */
-    mutationFn: async () => {
-      const { error } = await authClient
-        .resetPassword({ token, newPassword: password })
-        .catch(() => {
-          throw new Error(UNREACHABLE);
-        });
+    mutationFn: async (newPassword: string) => {
+      const { error } = await authClient.resetPassword({ token, newPassword }).catch(() => {
+        throw new Error(UNREACHABLE);
+      });
       if (error?.code === 'INVALID_TOKEN') return false;
       if (error) throw new Error(explain(error, error.message ?? 'Could not save the password.'));
       // The login of this browser has ended too.
@@ -59,7 +57,7 @@ export function ResetPassword({ token }: { token: string }) {
       className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        save.mutate(String(new FormData(event.currentTarget).get('password')));
       }}
     >
       <h1 className="mb-1 text-3xl font-semibold tracking-tight">Set a new password</h1>
@@ -68,14 +66,13 @@ export function ResetPassword({ token }: { token: string }) {
         <Input
           className="h-10"
           id="password"
+          name="password"
           type="password"
           autoComplete="new-password"
           required
           minLength={PASSWORD_MIN_LENGTH}
           maxLength={PASSWORD_MAX_LENGTH}
           aria-describedby="password-hint"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
         />
         <p id="password-hint" className="text-sm text-muted-foreground">
           At least {PASSWORD_MIN_LENGTH} characters.
@@ -86,7 +83,7 @@ export function ResetPassword({ token }: { token: string }) {
           {save.error.message}
         </p>
       )}
-      <Button type="submit" size="lg" className="h-10" disabled={save.isPending}>
+      <Button type="submit" size="lg" className="h-10" disabled={!isReady || save.isPending}>
         Save password
       </Button>
     </form>

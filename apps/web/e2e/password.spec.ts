@@ -70,3 +70,16 @@ test('nothing is offered when the server cannot send emails', async ({ page }) =
   await expect(page.getByText('This server cannot send emails yet.')).toBeVisible();
   await expect(page.getByLabel('Email')).toBeHidden();
 });
+
+test('a password never gets into the address of a page', async ({ browser }) => {
+  // Without scripts, a page stays as it is before they have loaded.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('asha@example.com');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/login');
+  await context.close();
+});

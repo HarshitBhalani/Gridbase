@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authClient, explain, UNREACHABLE } from '@/lib/auth-client';
 import { useSettings } from '@/lib/settings';
+import { useHydrated } from '@/lib/use-hydrated';
 
 interface AuthFormProps {
   mode: 'login' | 'signup';
@@ -25,6 +26,7 @@ export function AuthForm({ mode, next }: AuthFormProps) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const isReady = useHydrated();
   const canReset = Boolean(useSettings()?.passwordReset);
 
   async function submit(form: FormData): Promise<string | undefined> {
@@ -131,7 +133,7 @@ export function AuthForm({ mode, next }: AuthFormProps) {
           {error}
         </p>
       )}
-      <Button type="submit" size="lg" className="h-10" disabled={pending}>
+      <Button type="submit" size="lg" className="h-10" disabled={!isReady || pending}>
         {isSignup ? 'Create account' : 'Log in'}
       </Button>
       <p className="text-sm text-muted-foreground">

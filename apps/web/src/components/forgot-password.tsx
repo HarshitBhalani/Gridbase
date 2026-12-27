@@ -2,19 +2,19 @@
 
 import { useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authClient, explain, UNREACHABLE } from '@/lib/auth-client';
 import { useSettings } from '@/lib/settings';
+import { useHydrated } from '@/lib/use-hydrated';
 
 /** Asks for a link to set a new password. */
 export function ForgotPassword() {
   const way = useSettings()?.passwordReset;
-  const [email, setEmail] = useState('');
+  const isReady = useHydrated();
   const ask = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (email: string) => {
       const { error } = await authClient.requestPasswordReset({ email }).catch(() => {
         throw new Error(UNREACHABLE);
       });
@@ -27,7 +27,7 @@ export function ForgotPassword() {
       className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        ask.mutate();
+        ask.mutate(String(new FormData(event.currentTarget).get('email')));
       }}
     >
       {way === null ? (
@@ -39,7 +39,7 @@ export function ForgotPassword() {
         <div role="status" className="flex flex-col gap-5">
           <Title>{way === 'terminal' ? 'Look in the terminal' : 'Look in your inbox'}</Title>
           <p className="wrap-anywhere">
-            If there is an account for <strong className="font-medium">{email}</strong>,{' '}
+            If there is an account for <strong className="font-medium">{ask.variables}</strong>,{' '}
             {way === 'terminal'
               ? 'the link is in the terminal where this server runs, because it does not send emails yet.'
               : 'a link is on its way.'}{' '}
@@ -67,11 +67,10 @@ export function ForgotPassword() {
             <Input
               className="h-10"
               id="email"
+              name="email"
               type="email"
               autoComplete="email"
               required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
             />
           </div>
           {ask.error && (
@@ -79,7 +78,7 @@ export function ForgotPassword() {
               {ask.error.message}
             </p>
           )}
-          <Button type="submit" size="lg" className="h-10" disabled={ask.isPending}>
+          <Button type="submit" size="lg" className="h-10" disabled={!isReady || ask.isPending}>
             Get a link
           </Button>
         </>
