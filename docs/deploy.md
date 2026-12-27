@@ -35,7 +35,7 @@ the requests it forwards, and the API turns away requests without it.
    [`vercel.json`](../apps/web/vercel.json).
 2. Add two environment variables for **Production**:
    - `API_URL`: the address of the Render service, without a slash at the end
-   - `PROXY_SECRET`: the value from Render, marked as sensitive
+   - `PROXY_SECRET`: the value from Render, as a **Secret**
 3. Deploy. If the address is not the one you gave Render, correct `WEB_URL` there. Login only works
    from that exact address, so it does not work on Vercel's preview addresses.
 
@@ -93,8 +93,9 @@ not confirm email addresses yet, so keep sign-up closed on a public address.
   each one counts for itself.
 - **Updates.** A push to `main` goes live on Render once the checks on GitHub pass. Vercel does not
   wait for them.
-- **Backups.** Export important tables as CSV, or use `pg_dump` with the connection string. Neither
-  contains the files, only their names.
+- **Backups.** **Download a backup** in the menu of a base saves its tables, views and records in one
+  file. `pg_dump` with the connection string saves the whole database, with comments, history and
+  accounts too. Neither contains the files, only their names.
 
 ## Other hosts
 
