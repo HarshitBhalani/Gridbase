@@ -1,13 +1,6 @@
-import type { CellValue, FieldType } from '@gridbase/shared';
+import type { TablePlan } from '@gridbase/shared';
 import { CalendarDays, Contact, Package, Receipt, SquareKanban } from 'lucide-react';
 import { api } from '@/lib/api';
-
-export interface TableTemplate {
-  name: string;
-  fields: { name: string; type: FieldType; choices?: string[] }[];
-  /** "Name" first, then a value for each field. Choices are given by name. */
-  rows: CellValue[][];
-}
 
 /** A date some days from now, so that samples never look old. */
 function day(offset: number) {
@@ -18,7 +11,7 @@ function day(offset: number) {
     .join('-');
 }
 
-export const BLANK: TableTemplate = {
+export const BLANK: TablePlan = {
   name: 'Table 1',
   fields: [
     { name: 'Notes', type: 'TEXT' },
@@ -32,7 +25,7 @@ export const TEMPLATES = [
     name: 'Projects',
     text: 'Status, owner and due date',
     icon: SquareKanban,
-    table: (): TableTemplate => ({
+    table: (): TablePlan => ({
       name: 'Projects',
       fields: [
         { name: 'Status', type: 'SELECT', choices: ['Planned', 'Active', 'On hold', 'Done'] },
@@ -53,7 +46,7 @@ export const TEMPLATES = [
     name: 'Contacts',
     text: 'People, companies and stages',
     icon: Contact,
-    table: (): TableTemplate => ({
+    table: (): TablePlan => ({
       name: 'Contacts',
       fields: [
         { name: 'Company', type: 'TEXT' },
@@ -72,7 +65,7 @@ export const TEMPLATES = [
     name: 'Inventory',
     text: 'Stock, categories and prices',
     icon: Package,
-    table: (): TableTemplate => ({
+    table: (): TablePlan => ({
       name: 'Products',
       fields: [
         { name: 'SKU', type: 'TEXT' },
@@ -93,7 +86,7 @@ export const TEMPLATES = [
     name: 'Content plan',
     text: 'Posts, channels and dates',
     icon: CalendarDays,
-    table: (): TableTemplate => ({
+    table: (): TablePlan => ({
       name: 'Posts',
       fields: [
         { name: 'Channel', type: 'SELECT', choices: ['Blog', 'Newsletter', 'Video'] },
@@ -112,7 +105,7 @@ export const TEMPLATES = [
     name: 'Expenses',
     text: 'Amounts, categories and receipts',
     icon: Receipt,
-    table: (): TableTemplate => ({
+    table: (): TablePlan => ({
       name: 'Expenses',
       fields: [
         { name: 'Amount', type: 'NUMBER' },
@@ -129,12 +122,19 @@ export const TEMPLATES = [
   },
 ];
 
-/** Creates the table and returns its ID. */
-export async function createFrom(baseId: string, { name, fields, rows }: TableTemplate) {
-  const { id } = await api.createTable(baseId, name);
+/** Creates the tables in this order, and returns the ID of the first one. */
+export async function createFrom(baseId: string, ...plans: TablePlan[]) {
+  const ids: string[] = [];
+  for (const { name } of plans) ids.push((await api.createTable(baseId, name)).id);
+  await Promise.all(plans.map((plan, index) => fillTable(ids[index]!, plan)));
+  return ids[0]!;
+}
+
+async function fillTable(id: string, { fields, rows }: TablePlan) {
   for (const { choices = [], ...field } of fields) {
     await api.createField(id, { ...field, choices: choices.map((choice) => ({ name: choice })) });
   }
+  if (rows.length === 0) return;
   const table = await api.getTable(id);
   await api.createRecords(
     id,
@@ -148,5 +148,4 @@ export async function createFrom(baseId: string, { name, fields, rows }: TableTe
       ),
     })),
   );
-  return id;
 }

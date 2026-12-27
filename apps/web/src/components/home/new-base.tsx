@@ -1,10 +1,11 @@
 'use client';
 
-import { NAME_MAX_LENGTH } from '@gridbase/shared';
+import { NAME_MAX_LENGTH, type TablePlan } from '@gridbase/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FileSpreadsheet, Table2, type LucideIcon } from 'lucide-react';
+import { FileSpreadsheet, Sparkles, Table2, type LucideIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { createContext, use, useState, type FormEvent, type ReactNode } from 'react';
+import { WithAi } from '@/components/ai/with-ai';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,10 +18,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { api } from '@/lib/api';
-import { useWorkspaces } from '@/lib/bases';
+import { firstWorkspace, useWorkspaces } from '@/lib/bases';
+import { DescribeBase } from './describe-base';
 import { BLANK, createFrom, TEMPLATES } from './templates';
 
-/** "blank", "csv" or the name of a template. */
+/** "blank", "csv", "ai" or the name of a template. */
 type Start = string;
 interface Options {
   start?: Start;
@@ -44,11 +46,11 @@ export function NewBaseProvider({ children }: { children: ReactNode }) {
     >
       {children}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>New base</DialogTitle>
           </DialogHeader>
-          <NewBaseForm {...options} onDone={() => setOpen(false)} />
+          <NewBase {...options} onDone={() => setOpen(false)} />
         </DialogContent>
       </Dialog>
     </NewBaseContext>
@@ -58,10 +60,11 @@ export function NewBaseProvider({ children }: { children: ReactNode }) {
 const STARTS: { start: Start; name: string; text: string; icon: LucideIcon }[] = [
   { start: 'blank', name: 'Blank', text: 'An empty table', icon: Table2 },
   { start: 'csv', name: 'CSV file', text: 'Import your data', icon: FileSpreadsheet },
+  { start: 'ai', name: 'Describe it', text: 'AI makes the tables', icon: Sparkles },
   ...TEMPLATES.map(({ name, text, icon }) => ({ start: name, name, text, icon })),
 ];
 
-function NewBaseForm({
+function NewBase({
   start: first = 'blank',
   workspaceId,
   onDone,
@@ -72,21 +75,18 @@ function NewBaseForm({
   const [start, setStart] = useState(first);
   const [typed, setTyped] = useState<string>();
   const [chosen, setChosen] = useState(workspaceId);
+  const workspace = workspaces.find(({ id }) => id === chosen) ?? workspaces[0];
   const template = TEMPLATES.find(({ name }) => name === start);
   const name = typed ?? template?.name ?? 'Untitled base';
 
   const create = useMutation({
-    mutationFn: async () => {
-      const workspace =
-        workspaces.find(({ id }) => id === chosen) ??
-        workspaces[0] ??
-        (await api.createWorkspace('My workspace'));
-      const base = await api.createBase(workspace.id, name);
-      if (start === 'csv') {
-        const table = await api.createTable(base.id, 'Table 1');
-        return `/app/tables/${table.id}?import=1`;
-      }
-      return `/app/tables/${await createFrom(base.id, template?.table() ?? BLANK)}`;
+    /** Without tables, there is one for the CSV file. */
+    mutationFn: async (input: { name: string; tables?: TablePlan[] }) => {
+      const { id } = workspace ?? (await firstWorkspace());
+      const base = await api.createBase(id, input.name);
+      if (input.tables) return `/app/tables/${await createFrom(base.id, ...input.tables)}`;
+      const table = await api.createTable(base.id, 'Table 1');
+      return `/app/tables/${table.id}?import=1`;
     },
     onSuccess: (path) => {
       router.push(path);
@@ -100,11 +100,33 @@ function NewBaseForm({
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    create.mutate();
+    create.mutate({ name, tables: start === 'csv' ? undefined : [template?.table() ?? BLANK] });
   }
 
+  const workspaceSelect = workspaces.length > 1 && (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor="base-workspace">Workspace</Label>
+      <NativeSelect
+        id="base-workspace"
+        value={workspace!.id}
+        onChange={(event) => setChosen(event.target.value)}
+      >
+        {workspaces.map((other) => (
+          <option key={other.id} value={other.id}>
+            {other.name}
+          </option>
+        ))}
+      </NativeSelect>
+    </div>
+  );
+  const problem = create.error && (
+    <p role="alert" className="text-sm text-destructive">
+      {create.error.message}
+    </p>
+  );
+
   return (
-    <form onSubmit={onSubmit} className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-medium">Start with</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -130,46 +152,43 @@ function NewBaseForm({
           ))}
         </div>
       </fieldset>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-2 only:col-span-full">
-          <Label htmlFor="base-name">Name</Label>
-          <Input
-            id="base-name"
-            required
-            maxLength={NAME_MAX_LENGTH}
-            autoComplete="off"
-            value={name}
-            onFocus={(event) => event.target.select()}
-            onChange={(event) => setTyped(event.target.value)}
-          />
-        </div>
-        {workspaces.length > 1 && (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="base-workspace">Workspace</Label>
-            <NativeSelect
-              id="base-workspace"
-              value={chosen ?? workspaces[0]!.id}
-              onChange={(event) => setChosen(event.target.value)}
-            >
-              {workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>
-                  {workspace.name}
-                </option>
-              ))}
-            </NativeSelect>
+      {start === 'ai' ? (
+        <>
+          {workspaceSelect}
+          <WithAi workspaceId={workspace?.id}>
+            <DescribeBase
+              workspaceId={workspace?.id ?? ''}
+              creating={create.isPending}
+              onCreate={create.mutate}
+            />
+          </WithAi>
+          {problem}
+        </>
+      ) : (
+        <form onSubmit={onSubmit} className="flex min-w-0 flex-col gap-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-2 only:col-span-full">
+              <Label htmlFor="base-name">Name</Label>
+              <Input
+                id="base-name"
+                required
+                maxLength={NAME_MAX_LENGTH}
+                autoComplete="off"
+                value={name}
+                onFocus={(event) => event.target.select()}
+                onChange={(event) => setTyped(event.target.value)}
+              />
+            </div>
+            {workspaceSelect}
           </div>
-        )}
-      </div>
-      {create.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {create.error.message}
-        </p>
+          {problem}
+          <DialogFooter>
+            <Button type="submit" disabled={create.isPending}>
+              {create.isPending ? 'Creating…' : 'Create base'}
+            </Button>
+          </DialogFooter>
+        </form>
       )}
-      <DialogFooter>
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? 'Creating…' : 'Create base'}
-        </Button>
-      </DialogFooter>
-    </form>
+    </div>
   );
 }

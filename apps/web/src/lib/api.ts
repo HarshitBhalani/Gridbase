@@ -1,4 +1,5 @@
 import {
+  type AiSettings,
   type AnswerInput,
   type Attachment,
   type AutomationDetail,
@@ -18,8 +19,10 @@ import {
   type ApiActivity,
   type ApiKeySummary,
   type BaseDetail,
+  type BasePlan,
   type BaseSummary,
   type BaseUseInput,
+  type ConnectAiInput,
   type CreateApiKeyInput,
   type CreatedApiKey,
   type CreateFieldInput,
@@ -28,6 +31,8 @@ import {
   type ElementData,
   type ElementDataInput,
   type Field,
+  type FilledCells,
+  type FillInput,
   type HomeBase,
   type InterfaceSummary,
   type InterfaceView,
@@ -57,7 +62,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const isFile = body instanceof File;
   const response = await fetch(`/api/${path}`, {
     method,
@@ -66,6 +76,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
         ? undefined
         : { 'Content-Type': isFile ? 'application/octet-stream' : 'application/json' },
     body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
+    signal,
   });
   if (!response.ok) {
     const error: { message?: string | string[] } | null = await response.json().catch(() => null);
@@ -149,6 +160,17 @@ export const api = {
     request<void>('DELETE', `${at('workspaces', workspaceId)}/${at('members', userId)}`),
   findInvite: (token: string) => request<InviteSummary>('GET', at('invites', token)),
   join: (token: string) => request<{ workspaceId: string }>('POST', `${at('invites', token)}/join`),
+  getAi: (workspaceId: string) => request<AiSettings>('GET', `${at('workspaces', workspaceId)}/ai`),
+  connectAi: (workspaceId: string, input: ConnectAiInput) =>
+    request<AiSettings>('PUT', `${at('workspaces', workspaceId)}/ai`, input),
+  disconnectAi: (workspaceId: string) =>
+    request<void>('DELETE', `${at('workspaces', workspaceId)}/ai`),
+  /** Creates nothing. */
+  planBase: (workspaceId: string, description: string, signal: AbortSignal) =>
+    request<BasePlan>('POST', `${at('workspaces', workspaceId)}/ai/plan`, { description }, signal),
+  /** Saves nothing. */
+  fillCells: (tableId: string, input: FillInput, signal: AbortSignal) =>
+    request<FilledCells>('POST', `${at('tables', tableId)}/fill`, input, signal),
   listApiKeys: (baseId: string) =>
     request<ApiKeySummary[]>('GET', `${at('bases', baseId)}/api-keys`),
   createApiKey: (baseId: string, key: CreateApiKeyInput) =>

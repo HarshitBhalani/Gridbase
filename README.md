@@ -11,6 +11,8 @@ Open-source data workspace for developers, built on PostgreSQL.
 - **Forms** that anyone with the link can fill in, without an account
 - **Automations** that send records to your other programs when they are added, changed or deleted,
   as signed webhooks
+- **AI** with your own key for Claude: describe a base to get its tables, or fill in a field for many
+  records
 - **Teams**: invite people to a workspace with a link
 - **CSV** import and export
 - **Public REST API** for your own apps, with API keys, rate limits and a request log
@@ -44,6 +46,17 @@ in a website or app can be read by anyone who opens it.
 
 By default a key can send 10 requests per second and a workspace 10,000 per day. The `API_RATE_*`
 settings in `.env` change this.
+
+## AI
+
+An owner of a workspace can enter a key for the [Claude API](https://platform.claude.com) under
+**AI**. Then everyone in the workspace can describe a new base to get its tables, and choose **Fill in
+with AI** in the menu of a field. Anthropic charges the owner of the key for this.
+
+- Only what people write for Claude and the fields they choose are sent to Anthropic. Of each cell,
+  Claude reads up to 10,000 characters. Anthropic keeps what is sent to Claude Opus 5.6 for 30 days.
+- The key is encrypted with `BETTER_AUTH_SECRET`. After a change of that secret, it has to be entered
+  again.
 
 ## Deploy
 

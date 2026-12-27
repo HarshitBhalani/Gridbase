@@ -23,6 +23,7 @@ import { sameFilter, toFilter, toFilterDraft } from '@/components/grid/view';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { api } from '@/lib/api';
 import {
@@ -89,11 +90,11 @@ export function ElementSettings({ element, onChange, ...props }: ElementSettings
       {element.type === 'text' ? (
         <Row label="Text">
           {(id) => (
-            <textarea
+            <Textarea
               id={id}
               value={element.text}
               maxLength={MAX_PAGE_TEXT}
-              className="field-sizing-content max-h-80 min-h-24 w-full resize-none rounded-lg border border-input bg-transparent px-2.5 py-1.5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+              className="min-h-24"
               onChange={(event) =>
                 onChange({ ...element, text: event.target.value }, `${element.id} text`)
               }

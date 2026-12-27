@@ -36,6 +36,8 @@ interface Step {
   changes: Change[];
   created: string[];
   deleted: string[];
+  /** Steps in a row that share this are undone together. */
+  group?: object;
 }
 
 interface NewRecords {
@@ -105,13 +107,13 @@ export class TableEditor {
 
   /** Resolves when the change is saved, or has failed and was taken back. */
   apply(
-    { changes = [], deleted = [] }: Partial<Omit<Step, 'created'>>,
+    { changes = [], deleted = [], group }: Partial<Omit<Step, 'created'>>,
     newRecords: RecordValues[] = [],
     /** Called with the number of new records saved so far. */
     onCreated?: (count: number) => void,
   ): Promise<void> {
     if (changes.length + deleted.length + newRecords.length === 0) return Promise.resolve();
-    const step: Step = { changes, deleted, created: [] };
+    const step: Step = { changes, deleted, created: [], group };
     this.undoSteps = [...this.undoSteps, step].slice(-MAX_STEPS);
     this.redoSteps = [];
     const create = { records: newRecords, onCreated };
@@ -128,20 +130,22 @@ export class TableEditor {
     const step = this.undoSteps.pop();
     if (!step) return Promise.resolve();
     this.redoSteps.push(step);
-    return this.enqueue(step, 'before', NOTHING_NEW, () => {
+    const done = this.enqueue(step, 'before', NOTHING_NEW, () => {
       this.redoSteps = this.redoSteps.filter((other) => other !== step);
       this.undoSteps.push(step);
     });
+    return isTogether(step, this.undoSteps.at(-1)) ? this.undo() : done;
   }
 
   redo(): Promise<void> {
     const step = this.redoSteps.pop();
     if (!step) return Promise.resolve();
     this.undoSteps.push(step);
-    return this.enqueue(step, 'after', NOTHING_NEW, () => {
+    const done = this.enqueue(step, 'after', NOTHING_NEW, () => {
       this.undoSteps = this.undoSteps.filter((other) => other !== step);
       this.redoSteps.push(step);
     });
+    return isTogether(step, this.redoSteps.at(-1)) ? this.redo() : done;
   }
 
   /** Resolves when everything done so far is saved. */
@@ -318,7 +322,10 @@ export class TableEditor {
   }
 }
 
-function chunks<T>(items: T[], size: number): T[][] {
+const isTogether = (step: Step, next: Step | undefined) =>
+  step.group !== undefined && step.group === next?.group;
+
+export function chunks<T>(items: T[], size: number): T[][] {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
     items.slice(index * size, (index + 1) * size),
   );

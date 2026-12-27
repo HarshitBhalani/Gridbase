@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 
 interface RecordPanelProps {
   /** Closed while there is none. */
@@ -204,12 +205,7 @@ function TypedInput({ id, field, value, onChange }: TypedInputProps) {
   return (
     <>
       {field.type === 'TEXT' ? (
-        <textarea
-          {...props}
-          rows={1}
-          maxLength={MAX_TEXT_LENGTH}
-          className="field-sizing-content max-h-80 min-h-8 w-full resize-none rounded-lg border border-input bg-transparent px-2.5 py-1.5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-        />
+        <Textarea {...props} rows={1} maxLength={MAX_TEXT_LENGTH} />
       ) : (
         <Input
           {...props}

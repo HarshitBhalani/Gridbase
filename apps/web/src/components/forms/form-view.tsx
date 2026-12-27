@@ -12,6 +12,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 
 type Question = OpenForm['questions'][number];
 
@@ -143,11 +144,11 @@ function Answer({ question }: { question: Question }) {
           ))}
         </NativeSelect>
       ) : type === 'TEXT' ? (
-        <textarea
+        <Textarea
           {...common}
           rows={1}
           maxLength={MAX_ANSWER_LENGTH}
-          className="field-sizing-content max-h-80 min-h-10 w-full resize-none rounded-lg border border-input bg-transparent px-3 py-2 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+          className="min-h-10 px-3 py-2"
         />
       ) : (
         <Input

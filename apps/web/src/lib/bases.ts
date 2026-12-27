@@ -26,6 +26,12 @@ export function useBases() {
 export const useWorkspaces = () =>
   useQuery({ queryKey: ['workspaces'], queryFn: api.listWorkspaces });
 
+/** For people who have not chosen one. Their first one is made when it is needed. */
+export async function firstWorkspace() {
+  const [workspace] = await api.listWorkspaces();
+  return workspace ?? api.createWorkspace('My workspace');
+}
+
 /** The page to open for a base: its first table, if it has one. */
 export const baseLink = ({ id, tables }: Pick<HomeBase, 'id' | 'tables'>) =>
   tables[0] ? `/app/tables/${tables[0].id}` : `/app/bases/${id}`;

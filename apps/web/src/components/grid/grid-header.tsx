@@ -19,6 +19,8 @@ interface GridHeaderProps {
   onSort: (sort: Sort) => void;
   onGroup: (field: Field) => void;
   onHide: (field: Field) => void;
+  /** Opens the dialog in which AI fills in a field. */
+  onFill: (field: Field) => void;
   onSelectAll: () => void;
   /** Shows a width while the edge of a column is being dragged. */
   onResizePreview: (preview: { id: string; width: number } | undefined) => void;
@@ -36,6 +38,7 @@ export function GridHeader({
   onSort,
   onGroup,
   onHide,
+  onFill,
   onSelectAll,
   onResizePreview,
 }: GridHeaderProps) {
@@ -144,6 +147,9 @@ export function GridHeader({
               />
             )}
             actions={[
+              ...(field.type === 'FILES'
+                ? []
+                : [{ label: 'Fill in with AI', onSelect: () => onFill(field) }]),
               ...(canSort(field.type)
                 ? [
                     {

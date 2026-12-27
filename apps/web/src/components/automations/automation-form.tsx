@@ -12,7 +12,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Send } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { CopyButton } from '@/components/copy-button';
-import { FieldIcon } from '@/components/grid/field-icon';
+import { FieldChecks } from '@/components/grid/field-checks';
 import { FilterEditor } from '@/components/grid/filter-editor';
 import { sameFilter, toFilter, toFilterDraft, type FilterDraft } from '@/components/grid/view';
 import { Button } from '@/components/ui/button';
@@ -137,29 +137,12 @@ export function AutomationForm({ automation, table, onUpdate }: AutomationFormPr
           in the table “{table.name}”
         </div>
         {event === 'changed' && (
-          <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
-            <legend className="mb-2 text-muted-foreground">
-              Only when one of these fields changes. Without a choice, any field counts.
-            </legend>
-            {fields.map(({ id, name, type }) => (
-              <label key={id} className="flex min-w-0 cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="size-4 shrink-0 accent-blue-600"
-                  checked={fieldIds.includes(id)}
-                  onChange={({ target }) =>
-                    change({
-                      fieldIds: target.checked
-                        ? [...fieldIds, id]
-                        : fieldIds.filter((other) => other !== id),
-                    })
-                  }
-                />
-                <FieldIcon type={type} />
-                <span className="truncate">{name}</span>
-              </label>
-            ))}
-          </fieldset>
+          <FieldChecks
+            legend="Only when one of these fields changes. Without a choice, any field counts."
+            fields={fields}
+            value={fieldIds}
+            onChange={(chosen) => change({ fieldIds: chosen })}
+          />
         )}
       </Step>
 

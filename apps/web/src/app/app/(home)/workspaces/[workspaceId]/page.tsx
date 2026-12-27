@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { use } from 'react';
+import { AiDialog } from '@/components/ai/ai-dialog';
 import { BaseList } from '@/components/home/base-list';
 import { useNewBase } from '@/components/home/new-base';
 import { ItemMenu } from '@/components/item-menu';
@@ -53,6 +54,7 @@ export default function WorkspacePage({ params }: PageProps<'/app/workspaces/[wo
               }
             >
               <TeamDialog workspaceId={workspaceId} />
+              <AiDialog workspaceId={workspaceId} />
               <Button onClick={() => openNewBase({ workspaceId })}>
                 <Plus />
                 New base

@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
       '*.css': { loaders: ['@tailwindcss/turbopack'], as: '*.css' },
     },
   },
+  // The answers of Claude can take longer than the 30 seconds that Next.js waits by default.
+  experimental: { proxyTimeout: 120_000 },
   // The API sets its own.
   async headers() {
     return [{ source: '/((?!api/).*)', headers: securityHeaders }];

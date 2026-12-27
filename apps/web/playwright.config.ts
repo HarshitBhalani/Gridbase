@@ -43,6 +43,7 @@ export default defineConfig({
         MAIL_API_KEY: 'test',
         MAIL_FROM: 'gridbase@example.com',
         MAIL_API_URL: 'http://localhost:4199',
+        CLAUDE_API_URL: 'http://localhost:4198',
         S3_ENDPOINT: '',
         S3_BUCKET: '',
         S3_ACCESS_KEY_ID: '',

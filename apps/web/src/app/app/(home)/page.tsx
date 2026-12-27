@@ -1,7 +1,7 @@
 'use client';
 
 import type { HomeBase } from '@gridbase/shared';
-import { FileSpreadsheet, LayoutTemplate, Table2 } from 'lucide-react';
+import { FileSpreadsheet, LayoutTemplate, Sparkles, Table2 } from 'lucide-react';
 import { useState } from 'react';
 import { BaseList } from '@/components/home/base-list';
 import { useNewBase } from '@/components/home/new-base';
@@ -14,6 +14,12 @@ import { tintAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
 
 const STARTS = [
+  {
+    start: 'ai',
+    title: 'Describe what you need',
+    text: 'AI makes the tables for it',
+    icon: Sparkles,
+  },
   {
     start: TEMPLATES[0]!.name,
     title: 'Start with a template',
@@ -53,7 +59,7 @@ export default function HomePage() {
   return (
     <>
       <PageHeader title="Home" />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {STARTS.map(({ start, title, text, icon: Icon }, index) => (
           <button
             key={start}

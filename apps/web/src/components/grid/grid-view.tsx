@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { type RecordValues } from '@/lib/api';
 import { barAt } from '@/lib/tints';
 import { cn } from '@/lib/utils';
+import { FillDialog } from './fill-dialog';
 import { ADD_FIELD_WIDTH, GridHeader } from './grid-header';
 import { CellContent, GridRow, GROUP_HEIGHT, GUTTER_WIDTH, ROW_HEIGHT } from './grid-row';
 import {
@@ -69,6 +70,8 @@ export function GridView({ view, editing, setEditing, runHistory }: GridViewProp
   const { table, records, total, query, shown, layout, setLayout, editor, setNotice } = view;
   const { fieldActions, setOpenedId, searchRef } = view;
   const [preview, setPreview] = useState<{ id: string; width: number }>();
+  /** The field that AI is asked to fill in. */
+  const [filling, setFilling] = useState<Field>();
   const fields = table.fields
     .filter(({ id }) => !layout.hidden?.includes(id))
     .map((field) => (field.id === preview?.id ? { ...field, width: preview.width } : field));
@@ -449,6 +452,7 @@ export function GridView({ view, editing, setEditing, runHistory }: GridViewProp
             onSort={(sort) => view.setDraft({ ...view.draft, sort: [sort] })}
             onGroup={({ id }) => setLayout({ groupBy: id })}
             onHide={({ id }) => setLayout({ hidden: [...(layout.hidden ?? []), id] })}
+            onFill={setFilling}
             onSelectAll={() => {
               setSelection({ active: { row: 0, col: 0 }, end: last });
               focusGrid();
@@ -576,6 +580,7 @@ export function GridView({ view, editing, setEditing, runHistory }: GridViewProp
         onMove={(row) => select(single({ row, col: active.col }))}
         onClose={focusGrid}
       />
+      {filling && <FillDialog view={view} field={filling} onClose={() => setFilling(undefined)} />}
     </>
   );
 }
